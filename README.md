@@ -50,3 +50,30 @@ g++ -std=c++17 -O2 -Wall -Wextra \
 
 ### 4. Deploy to PSP
 Copy `build/EBOOT.PBP` and `build/assets/` to `ms0:/PSP/GAME/BalatroPSP/` on your Memory Stick.
+
+## Roadmap / To-Do
+
+### Jokers & Scoring Mechanics
+- [ ] **Per-Joker runtime state & scaling**: Track persistent counters/bonuses on `JokerInstance` for scaling and decaying Jokers (*Green Joker*, *Ride the Bus*, *Runner*, *Square Joker*, *Spare Trousers*, *Constellation*, *Hologram*, *Vampire*, *Madness*, *Campfire*, *Obelisk*, *Wee Joker*, *Canio*, *Yorick*, *Ice Cream*, *Popcorn*, *Ramen*, *Gros Michel* / *Cavendish* extinction chance, etc.).
+- [ ] **Unique logic for remaining Jokers**: Replace the parameter/rarity fallback in `src/core/joker.cpp` with authentic mechanics for the remaining utility, economy, and rule-bending Jokers (*Four Fingers*, *Shortcut*, *Smeared Joker*, *Splash*, *Pareidolia*, *DNA*, *Trading Card*, *Showman*, *Perkeo*, *Invisible Joker*, etc.).
+- [ ] **Held-in-hand & Retrigger triggers**: Move held-in-hand effects (*Baron*, *Shoot the Moon*, *Raised Fist*) out of scored-card hooks and add retrigger support (*Hanging Chad*, *Sock and Buskin*, *Hack*, *Dusk*, *Seltzer*, *Mime*).
+- [ ] **Joker Editions**: Support *Foil*, *Holographic*, *Polychrome*, and *Negative* (+1 Joker slot) editions in the Shop and scoring pipeline.
+
+### Consumables, Shop & Card Modifiers
+- [ ] **Remaining Tarot & Planet cards**: Add the remaining 15 Tarot cards (*The Fool*, *The Magician*, *Death*, *The Hanged Man*, *Strength*, *Wheel of Fortune*, *The Chariot*, *The Devil*, *The Star*, *The Moon*, *The Sun*, *The World*, etc.) and the 3 secret Planet cards (*Planet X*, *Ceres*, *Eris*).
+- [ ] **Spectral cards**: Implement the 18 Spectral cards and their deck/joker manipulation effects.
+- [ ] **Vouchers & Booster Packs**: Add the Shop Voucher slot (persistent run upgrades) and openable Booster Packs (*Arcana*, *Celestial*, *Standard*, *Buffoon*, *Spectral*).
+- [ ] **Full Card Enhancements, Editions & Seals**: Implement *Steel* (held-in-hand X1.5 Mult), *Gold* (held-in-hand +$3), *Lucky* (random +20 Mult / +$20), *Glass* 1-in-4 shatter chance, visual/acquisition support for card Editions, and *Red* / *Blue* / *Gold* / *Purple* Seals.
+
+### Blinds, Decks & Progression
+- [ ] **Remaining Boss Blinds & randomization**: Implement the remaining 20 Boss Blinds and Ante 8 Finisher Blinds, with randomized non-repeating Boss selection per run.
+- [ ] **Skip Tags**: Replace the flat `+$5` Blind skip reward with authentic Skip Tags (*Investment*, *Double*, *Rare/Uncommon*, *Foil/Holo/Poly/Negative*, *Voucher*, *Boss*, etc.).
+- [ ] **Remaining Decks**: Add the other 11 playable Decks (*Black*, *Magic*, *Nebula*, *Ghost*, *Abandoned*, *Checkered*, *Zodiac*, *Painted*, *Anaglyph*, *Plasma*, *Erratic*).
+- [ ] **Stakes & Challenges**: Add the 8 Stake difficulty tiers (White through Gold Stake, including *Eternal*, *Perishable*, and *Rental* stickers) and Challenge runs.
+
+### UI, Quality of Life & PSP Polish
+- [ ] **Run Info & Deck Viewer**: Add an in-run overlay to inspect Poker Hand levels/play counts, remaining cards in the draw pile/full deck, and active Vouchers/Blinds.
+- [ ] **Ante 8 Victory & Endless Mode screen**: Add a dedicated Victory modal after defeating the Ante 8 Boss with options to continue into Endless Mode or start a New Run.
+- [ ] **Pause & Options menu**: Turn `START` into a proper Pause/Options menu (animation speed, separate Music/SFX volume, seeded runs, Return to Menu).
+- [ ] **PSP XMB & Hardware integration**: Add `ICON0.PNG` / `PIC1.PNG` packaging for the PSP XMB, register the PSP Home-button exit callback, and continue VRAM/FPS optimization on real hardware.
+
