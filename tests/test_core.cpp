@@ -1,0 +1,260 @@
+#include "../src/core/blind.hpp"
+#include "../src/core/card.hpp"
+#include "../src/core/consumable.hpp"
+#include "../src/core/game_state.hpp"
+#include "../src/core/joker.hpp"
+#include "../src/core/poker_hand.hpp"
+#include "../src/core/save_manager.hpp"
+
+#include <cassert>
+#include <iostream>
+#include <set>
+#include <vector>
+
+using namespace balatro;
+
+static Card makeCard(Rank r, Suit s, Enhancement enh = Enhancement::None) {
+    Card c{};
+    c.rank = r;
+    c.suit = s;
+    c.enhancement = enh;
+    return c;
+}
+
+int main() {
+    auto levels = createDefaultHandLevels();
+
+    // 1. High Card: only highest card scores
+    {
+        std::vector<Card> cards = {
+            makeCard(Rank::Two, Suit::Hearts),
+            makeCard(Rank::King, Suit::Spades),
+            makeCard(Rank::Seven, Suit::Diamonds)
+        };
+        auto sb = calculateHandScore(cards, levels);
+        assert(sb.eval.type == HandType::HighCard);
+        assert(sb.eval.scoringIndices.size() == 1);
+        assert(sb.eval.scoringIndices[0] == 1);
+        assert(sb.finalChips == 15);
+        assert(sb.finalMult == 1);
+        assert(sb.totalScore == 15);
+    }
+
+    // 2. Pair of Aces + kicker
+    {
+        std::vector<Card> cards = {
+            makeCard(Rank::Ace, Suit::Hearts),
+            makeCard(Rank::Five, Suit::Clubs),
+            makeCard(Rank::Ace, Suit::Spades)
+        };
+        auto sb = calculateHandScore(cards, levels);
+        assert(sb.eval.type == HandType::Pair);
+        assert(sb.finalChips == 32);
+        assert(sb.finalMult == 2);
+        assert(sb.totalScore == 64);
+    }
+
+    // 3. Ace-low Straight (A-2-3-4-5) & Royal Flush
+    {
+        auto st = calculateHandScore({
+            makeCard(Rank::Ace, Suit::Hearts),
+            makeCard(Rank::Two, Suit::Clubs),
+            makeCard(Rank::Three, Suit::Diamonds),
+            makeCard(Rank::Four, Suit::Spades),
+            makeCard(Rank::Five, Suit::Hearts)
+        }, levels);
+        assert(st.eval.type == HandType::Straight);
+        assert(st.totalScore == 220);
+
+        auto rf = calculateHandScore({
+            makeCard(Rank::Ten, Suit::Spades),
+            makeCard(Rank::Jack, Suit::Spades),
+            makeCard(Rank::Queen, Suit::Spades),
+            makeCard(Rank::King, Suit::Spades),
+            makeCard(Rank::Ace, Suit::Spades)
+        }, levels);
+        assert(rf.eval.type == HandType::RoyalFlush);
+        assert(rf.totalScore == 151 * 8);
+    }
+
+    // 4. Strict Left-to-Right Joker ordering test!
+    // Pair of Kings (base 10+10+10 = 30 chips, base 2 mult)
+    // Order A: [Joker (+4 Mult), TheDuo (X2 Mult)] => (2 + 4) * 2 = 12 Mult
+    // Order B: [TheDuo (X2 Mult), Joker (+4 Mult)] => (2 * 2) + 4 = 8 Mult
+    {
+        std::vector<Card> pairKings = {
+            makeCard(Rank::King, Suit::Hearts),
+            makeCard(Rank::King, Suit::Clubs)
+        };
+        auto sbA = calculateHandScore(pairKings, levels,
+            {JokerInstance{JokerId::Joker}, JokerInstance{JokerId::TheDuo}});
+        assert(sbA.finalChips == 30);
+        assert(sbA.finalMult == 12);
+        assert(sbA.totalScore == 360);
+        assert(sbA.jokerEvents.size() == 2);
+
+        auto sbB = calculateHandScore(pairKings, levels,
+            {JokerInstance{JokerId::TheDuo}, JokerInstance{JokerId::Joker}});
+        assert(sbB.finalChips == 30);
+        assert(sbB.finalMult == 8);
+        assert(sbB.totalScore == 240);
+    }
+
+    // 5. Per-card Joker hook test (Lusty Joker +3 Mult per Heart + Scary Face +30 Chips per Face)
+    {
+        std::vector<Card> pairKings = {
+            makeCard(Rank::King, Suit::Hearts),
+            makeCard(Rank::King, Suit::Clubs)
+        };
+        auto sb = calculateHandScore(pairKings, levels,
+            {JokerInstance{JokerId::LustyJoker}, JokerInstance{JokerId::ScaryFace}});
+        // Chips: 10 + 10 + 30 (KH) + 10 + 30 (KC) = 90; Mult: 2 + 3 (KH) = 5
+        assert(sb.finalChips == 90);
+        assert(sb.finalMult == 5);
+        assert(sb.totalScore == 450);
+    }
+
+    // 6. Consumables (Planet + Tarot) & Shop flow
+    {
+        GameState gs;
+        gs.startNewRun(99u);
+
+        // Add & use Mercury (Pair -> Lvl 2)
+        assert(gs.addConsumable(ConsumableId::Mercury));
+        assert(gs.useConsumable(0));
+        assert(gs.consumables().empty());
+        assert(gs.handLevels()[static_cast<size_t>(HandType::Pair)].level == 2);
+
+        // Add & use The Empress on 2 selected cards -> Mult enhancement persists in fullDeck
+        assert(gs.addConsumable(ConsumableId::TheEmpress));
+        int cardId0 = gs.hand()[0].id;
+        assert(gs.toggleSelectCard(0));
+        assert(gs.toggleSelectCard(1));
+        assert(gs.useConsumable(0));
+        assert(gs.hand()[0].enhancement == Enhancement::Mult);
+        bool foundInDeck = false;
+        for (const auto& c : gs.fullDeck()) {
+            if (c.id == cardId0 && c.enhancement == Enhancement::Mult) foundInDeck = true;
+        }
+        assert(foundInDeck);
+
+        // Enter shop, verify 4 offers, test Hermit & buy & sell
+        gs.enterShop();
+        assert(gs.phase() == GamePhase::Shop);
+        assert(gs.shopOffers().size() == 4);
+        assert(gs.addConsumable(ConsumableId::TheHermit));
+        int moneyBefore = gs.money();
+        assert(gs.useConsumable(0));
+        assert(gs.money() == moneyBefore * 2);
+
+        // Buy offer 0 (if affordable) and sell if joker
+        if (gs.money() >= gs.shopOffers()[0].price) {
+            assert(gs.buyShopOffer(0));
+            assert(gs.shopOffers()[0].sold);
+            assert(gs.jokers().size() == 1);
+            assert(gs.sellJoker(0));
+            assert(gs.jokers().empty());
+        }
+    }
+
+    // 7. Joker reordering & Boss Blind debuffs
+    {
+        GameState gs;
+        gs.startNewRun(77u, DeckType::Blue);
+        assert(gs.maxHands() == 5);
+        assert(gs.addJoker(JokerId::Joker));
+        assert(gs.addJoker(JokerId::TheDuo));
+        assert(gs.moveJokerRight(0));
+        assert(gs.jokers()[0].id == JokerId::TheDuo);
+        assert(gs.jokers()[1].id == JokerId::Joker);
+        assert(gs.moveJokerLeft(1));
+        assert(gs.jokers()[0].id == JokerId::Joker);
+
+        // Ante 2 Boss = The Club (all Clubs debuffed)
+        gs.startBlind(2, BlindType::Boss);
+        assert(gs.blindInfo().bossEffect == BossEffect::TheClub);
+        for (const auto& c : gs.hand()) {
+            if (c.suit == Suit::Clubs) assert(c.debuffed);
+            else assert(!c.debuffed);
+        }
+
+        // Ante 3 Boss = The Psychic (must play 5 cards)
+        gs.startBlind(3, BlindType::Boss);
+        assert(gs.blindInfo().bossEffect == BossEffect::ThePsychic);
+        assert(gs.toggleSelectCard(0));
+        assert(!gs.canPlay()); // Only 1 selected
+        for (int i = 1; i < 5; ++i) assert(gs.toggleSelectCard(i));
+        assert(gs.canPlay());  // 5 selected -> valid!
+
+        // Ante 6 Boss = The Manacle (-1 hand size)
+        gs.startBlind(6, BlindType::Boss);
+        assert(gs.blindInfo().bossEffect == BossEffect::TheManacle);
+        assert(gs.hand().size() == 7);
+
+        // Verify all 150 Jokers are registered and Blueprint copies right Joker
+        assert(totalJokerCount() == 150);
+        auto bpScore = calculateHandScore({
+            makeCard(Rank::King, Suit::Hearts),
+            makeCard(Rank::King, Suit::Clubs)
+        }, levels, {JokerInstance{JokerId::J_Blueprint}, JokerInstance{JokerId::Joker}});
+        assert(bpScore.finalMult == 2 + 4 + 4);
+    }
+
+    // 8. Dual Save System (Roguelite Profile + Mid-Run Save)
+    {
+        SaveManager sm("/tmp/balatro_psp_test_saves");
+        sm.deleteRunSave();
+        assert(!sm.hasRunSave());
+
+        ProfileData prof{};
+        prof.totalRuns = 5;
+        prof.totalWins = 2;
+        prof.bestAnte = 8;
+        prof.bestHandScore = 123456;
+        prof.deckWins[static_cast<std::size_t>(DeckType::Blue)] = 1;
+        prof.markJokerDiscovered(JokerId::J_Blueprint);
+        prof.markConsumableDiscovered(ConsumableId::Mercury);
+        assert(sm.saveProfile(prof));
+
+        ProfileData loadedProf{};
+        assert(sm.loadProfile(loadedProf));
+        assert(loadedProf.totalRuns == 5);
+        assert(loadedProf.totalWins == 2);
+        assert(loadedProf.bestAnte == 8);
+        assert(loadedProf.bestHandScore == 123456);
+        assert(loadedProf.deckWins[static_cast<std::size_t>(DeckType::Blue)] == 1);
+        assert(loadedProf.discoveredJokerCount() == 1);
+        assert(loadedProf.discoveredConsumableCount() == 1);
+
+        GameState gs;
+        gs.startNewRun(321u, DeckType::Yellow);
+        assert(gs.addJoker(JokerId::J_Blueprint));
+        assert(gs.addJoker(JokerId::TheDuo));
+        assert(gs.addConsumable(ConsumableId::Mercury));
+        gs.upgradeHandLevel(HandType::Flush, 3);
+        assert(sm.saveRun(gs));
+        assert(sm.hasRunSave());
+
+        auto preview = sm.peekRunSave();
+        assert(preview.valid);
+        assert(preview.deckType == DeckType::Yellow);
+        assert(preview.money == 14);
+
+        GameState restored;
+        assert(sm.loadRun(restored));
+        assert(restored.deckType() == DeckType::Yellow);
+        assert(restored.money() == 14);
+        assert(restored.jokers().size() == 2);
+        assert(restored.jokers()[0].id == JokerId::J_Blueprint);
+        assert(restored.jokers()[1].id == JokerId::TheDuo);
+        assert(restored.consumables().size() == 1);
+        assert(restored.consumables()[0] == ConsumableId::Mercury);
+        assert(restored.handLevels()[static_cast<std::size_t>(HandType::Flush)].level == 4);
+
+        sm.deleteRunSave();
+        assert(!sm.hasRunSave());
+    }
+
+    std::cout << "ALL CORE + JOKER + CONSUMABLE + SHOP + SAVE TESTS PASSED!" << std::endl;
+    return 0;
+}

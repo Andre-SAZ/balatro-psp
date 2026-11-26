@@ -1,0 +1,210 @@
+#pragma once
+
+#include "blind.hpp"
+#include "card.hpp"
+#include "consumable.hpp"
+#include "joker.hpp"
+#include "poker_hand.hpp"
+
+#include <cstdint>
+#include <random>
+#include <string>
+#include <vector>
+
+namespace balatro {
+
+enum class GamePhase : uint8_t {
+    MainMenu = 0,
+    DeckSelect,
+    Collection,
+    BlindSelect,
+    Playing,
+    RoundWon,
+    Shop,
+    GameOver
+};
+
+enum class DeckType : uint8_t {
+    Red = 0,
+    Blue,
+    Yellow,
+    Green,
+    Count
+};
+
+struct DeckDef {
+    DeckType type;
+    const char* name;
+    const char* description;
+    int spriteCol; // In enhancers.png
+    int spriteRow;
+};
+
+const DeckDef& getDeckDef(DeckType type);
+
+enum class SortMode : uint8_t {
+    ByRank = 0,
+    BySuit
+};
+
+struct ShopOffer {
+    enum class Type : uint8_t {
+        Joker = 0,
+        Consumable = 1
+    };
+
+    Type type = Type::Joker;
+    JokerId jokerId = JokerId::Joker;
+    ConsumableId consumableId = ConsumableId::Pluto;
+    int price = 0;
+    bool sold = false;
+};
+
+class GameState {
+public:
+    static constexpr int kMaxSelectedCards = 5;
+    static constexpr int kMaxJokers = 5;
+    static constexpr int kMaxConsumables = 2;
+
+    GameState();
+
+    void setPhase(GamePhase phase) { phase_ = phase; }
+
+    void startNewRun(uint32_t seed, DeckType deck = DeckType::Red, bool goToBlindSelect = false);
+    void startBlind(int ante, BlindType type);
+    void openBlindSelectForNext();
+    void startSelectedBlind();
+    bool skipCurrentBlind();
+    void enterShop();
+    void advanceToNextBlind();
+
+    bool toggleSelectCard(int handIndex);
+    void clearSelection();
+    int selectedCount() const;
+    std::vector<Card> getSelectedCards() const;
+
+    void sortHand(SortMode mode);
+
+    HandEvaluation previewSelectedHand() const;
+    ScoreBreakdown previewSelectedScore() const;
+
+    bool canPlay() const;
+    bool canDiscard() const;
+
+    ScoreBreakdown playSelectedHand();
+    bool discardSelectedHand();
+
+    void upgradeHandLevel(HandType type, int delta = 1);
+
+    // Shop, Joker, and Consumable actions
+    bool buyShopOffer(int offerIdx);
+    bool rerollShop();
+    bool sellJoker(int jokerIdx);
+    bool moveJokerLeft(int jokerIdx);
+    bool moveJokerRight(int jokerIdx);
+    bool sellConsumable(int consIdx);
+    bool useConsumable(int consIdx);
+
+    bool addJoker(JokerId id);
+    bool addConsumable(ConsumableId id);
+
+    struct Snapshot {
+        GamePhase phase = GamePhase::BlindSelect;
+        DeckType deckType = DeckType::Red;
+        SortMode sortMode = SortMode::ByRank;
+        int ante = 1;
+        BlindType blindType = BlindType::Small;
+        int roundNumber = 1;
+        int maxHands = 4;
+        int maxDiscards = 3;
+        int handSize = 8;
+        int handsLeft = 4;
+        int discardsLeft = 3;
+        int64_t roundScore = 0;
+        int money = 4;
+        int lastPayout = 0;
+        int rerollCost = 5;
+        HandLevelTable handLevels{};
+        std::vector<Card> fullDeck;
+        std::vector<Card> drawPile;
+        std::vector<Card> hand;
+        std::vector<Card> discardPile;
+        std::vector<JokerInstance> jokers;
+        std::vector<ConsumableId> consumables;
+        std::vector<ShopOffer> shopOffers;
+    };
+
+    void restoreFromSnapshot(const Snapshot& snap);
+
+    // Read-only state accessors
+    const std::vector<Card>& fullDeck() const { return fullDeck_; }
+    const std::vector<Card>& drawPile() const { return drawPile_; }
+    const std::vector<Card>& hand() const { return hand_; }
+    const std::vector<Card>& discardPile() const { return discardPile_; }
+    const std::vector<Card>& lastPlayedCards() const { return lastPlayed_; }
+    const ScoreBreakdown& lastScoreBreakdown() const { return lastBreakdown_; }
+    const HandLevelTable& handLevels() const { return handLevels_; }
+    const BlindInfo& blindInfo() const { return blindInfo_; }
+
+    const std::vector<JokerInstance>& jokers() const { return jokers_; }
+    const std::vector<ConsumableId>& consumables() const { return consumables_; }
+    const std::vector<ShopOffer>& shopOffers() const { return shopOffers_; }
+    int rerollCost() const { return rerollCost_; }
+    const std::string& lastMessage() const { return lastMessage_; }
+
+    GamePhase phase() const { return phase_; }
+    DeckType deckType() const { return deckType_; }
+    SortMode sortMode() const { return sortMode_; }
+    int ante() const { return ante_; }
+    BlindType blindType() const { return blindType_; }
+    int handsLeft() const { return handsLeft_; }
+    int discardsLeft() const { return discardsLeft_; }
+    int maxHands() const { return maxHands_; }
+    int maxDiscards() const { return maxDiscards_; }
+    int handSize() const { return handSize_; }
+    int64_t roundScore() const { return roundScore_; }
+    int money() const { return money_; }
+    int lastRoundPayout() const { return lastPayout_; }
+    int roundNumber() const { return roundNumber_; }
+
+private:
+    void buildStandardDeck();
+    void drawUpToHandSize();
+    void populateShopOffers();
+    bool ownsJoker(JokerId id) const;
+
+    std::mt19937 rng_;
+    std::vector<Card> fullDeck_;
+    std::vector<Card> drawPile_;
+    std::vector<Card> hand_;
+    std::vector<Card> discardPile_;
+    std::vector<Card> lastPlayed_;
+
+    std::vector<JokerInstance> jokers_;
+    std::vector<ConsumableId> consumables_;
+    std::vector<ShopOffer> shopOffers_;
+
+    HandLevelTable handLevels_;
+    ScoreBreakdown lastBreakdown_;
+    BlindInfo blindInfo_;
+    std::string lastMessage_;
+
+    GamePhase phase_ = GamePhase::MainMenu;
+    DeckType deckType_ = DeckType::Red;
+    SortMode sortMode_ = SortMode::ByRank;
+
+    int ante_ = 1;
+    BlindType blindType_ = BlindType::Small;
+    int roundNumber_ = 1;
+    int maxHands_ = 4;
+    int maxDiscards_ = 3;
+    int handSize_ = 8;
+    int handsLeft_ = 4;
+    int discardsLeft_ = 3;
+    int64_t roundScore_ = 0;
+    int money_ = 4;
+    int lastPayout_ = 0;
+    int rerollCost_ = 5;
+};
+
+} // namespace balatro

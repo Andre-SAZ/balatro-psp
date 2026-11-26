@@ -1,0 +1,23 @@
+# Build outputs
+build/
+*.PBP
+*.elf
+*.prx
+PARAM.SFO
+
+# Extracted / copyrighted game assets (user provides their own copy of Balatro)
+assets_raw/
+assets/
+*.apk
+*.exe
+*.love
+
+# Runtime saves
+save/
+*.sav
+*.tmp
+
+# Editor / OS
+.vscode/
+.DS_Store
+Thumbs.db

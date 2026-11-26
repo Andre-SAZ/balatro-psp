@@ -1,0 +1,76 @@
+#pragma once
+
+#include <SDL2/SDL.h>
+#include <SDL2/SDL_ttf.h>
+
+#include <string>
+#include <unordered_map>
+
+namespace balatro::ui {
+
+constexpr int kScreenWidth = 480;
+constexpr int kScreenHeight = 272;
+constexpr int kCardW = 36;
+constexpr int kCardH = 48;
+
+struct CachedText {
+    SDL_Texture* tex = nullptr;
+    int w = 0;
+    int h = 0;
+};
+
+enum class FontSize : uint8_t {
+    Tiny = 0,   // 10pt
+    Small = 1,  // 12pt
+    Medium = 2, // 16pt
+    Large = 3   // 20pt
+};
+
+class Assets {
+public:
+    Assets() = default;
+    ~Assets();
+
+    bool load(SDL_Renderer* renderer);
+    void unload();
+
+    SDL_Texture* deck() const { return texDeck_; }
+    SDL_Texture* enhancers() const { return texEnhancers_; }
+    SDL_Texture* jokers0() const { return texJokers0_; }
+    SDL_Texture* jokers1() const { return texJokers1_; }
+    SDL_Texture* tarots() const { return texTarots_; }
+    SDL_Texture* shopSign() const { return texShopSign_; }
+    SDL_Texture* logo() const { return texLogo_; }
+    SDL_Texture* blindChips() const { return texBlindChips_; }
+    SDL_Texture* chips() const { return texChips_; }
+    SDL_Texture* uiAssets() const { return texUiAssets_; }
+
+    void drawText(const std::string& text, int x, int y, SDL_Color color,
+                  FontSize size = FontSize::Small, bool centered = false, bool shadow = true);
+    void clearTextCache();
+
+private:
+    SDL_Texture* loadTexture(const char* path);
+    TTF_Font* getFont(FontSize size) const;
+
+    SDL_Renderer* renderer_ = nullptr;
+    SDL_Texture* texDeck_ = nullptr;
+    SDL_Texture* texEnhancers_ = nullptr;
+    SDL_Texture* texJokers0_ = nullptr;
+    SDL_Texture* texJokers1_ = nullptr;
+    SDL_Texture* texTarots_ = nullptr;
+    SDL_Texture* texShopSign_ = nullptr;
+    SDL_Texture* texLogo_ = nullptr;
+    SDL_Texture* texBlindChips_ = nullptr;
+    SDL_Texture* texChips_ = nullptr;
+    SDL_Texture* texUiAssets_ = nullptr;
+
+    TTF_Font* fontTiny_ = nullptr;
+    TTF_Font* fontSmall_ = nullptr;
+    TTF_Font* fontMed_ = nullptr;
+    TTF_Font* fontLarge_ = nullptr;
+
+    std::unordered_map<std::string, CachedText> textCache_;
+};
+
+} // namespace balatro::ui
