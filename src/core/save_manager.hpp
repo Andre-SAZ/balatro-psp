@@ -15,8 +15,10 @@ struct ProfileData {
     int32_t bestAnte = 1;
     int64_t bestHandScore = 0;
     std::array<int32_t, static_cast<std::size_t>(DeckType::Count)> deckWins{};
+    std::array<uint8_t, static_cast<std::size_t>(DeckType::Count)> deckMaxStake{}; // 0=White unlocked, 1=Red unlocked..7=Gold unlocked, 8=Gold beaten
     std::array<uint8_t, static_cast<std::size_t>(JokerId::Count)> discoveredJokers{};
     std::array<uint8_t, static_cast<std::size_t>(ConsumableId::Count)> discoveredConsumables{};
+    bool unlockAll = false;
 
     int discoveredJokerCount() const {
         int c = 0;
@@ -28,6 +30,88 @@ struct ProfileData {
         int c = 0;
         for (uint8_t v : discoveredConsumables) if (v) ++c;
         return c;
+    }
+
+    int totalDiscoveredCount() const {
+        return discoveredJokerCount() + discoveredConsumableCount();
+    }
+
+    int distinctDecksWon() const {
+        int c = 0;
+        for (int32_t w : deckWins) if (w > 0) ++c;
+        return c;
+    }
+
+    int highestStakeBeaten() const {
+        int hi = 0;
+        for (uint8_t s : deckMaxStake) if (s > hi) hi = s;
+        return hi;
+    }
+
+    bool isDeckUnlocked(DeckType deck) const {
+        if (unlockAll) return true;
+        switch (deck) {
+            case DeckType::Red:       return true;
+            case DeckType::Blue:      return totalDiscoveredCount() >= 20;
+            case DeckType::Yellow:    return totalDiscoveredCount() >= 50;
+            case DeckType::Green:     return totalDiscoveredCount() >= 75;
+            case DeckType::Black:     return totalDiscoveredCount() >= 100;
+            case DeckType::Magic:     return deckWins[static_cast<std::size_t>(DeckType::Red)] > 0;
+            case DeckType::Nebula:    return deckWins[static_cast<std::size_t>(DeckType::Blue)] > 0;
+            case DeckType::Ghost:     return deckWins[static_cast<std::size_t>(DeckType::Yellow)] > 0;
+            case DeckType::Abandoned: return deckWins[static_cast<std::size_t>(DeckType::Green)] > 0;
+            case DeckType::Checkered: return deckWins[static_cast<std::size_t>(DeckType::Black)] > 0;
+            case DeckType::Zodiac:    return highestStakeBeaten() >= 2; // Red Stake beaten
+            case DeckType::Painted:   return highestStakeBeaten() >= 3; // Green Stake beaten
+            case DeckType::Anaglyph:  return highestStakeBeaten() >= 4; // Black Stake beaten
+            case DeckType::Plasma:    return highestStakeBeaten() >= 5; // Blue Stake beaten
+            case DeckType::Erratic:   return highestStakeBeaten() >= 7; // Orange Stake beaten
+            default:                  return false;
+        }
+    }
+
+    std::string deckUnlockRequirement(DeckType deck) const {
+        const int disc = totalDiscoveredCount();
+        switch (deck) {
+            case DeckType::Blue:      return "Discover 20 items (" + std::to_string(disc) + "/20)";
+            case DeckType::Yellow:    return "Discover 50 items (" + std::to_string(disc) + "/50)";
+            case DeckType::Green:     return "Discover 75 items (" + std::to_string(disc) + "/75)";
+            case DeckType::Black:     return "Discover 100 items (" + std::to_string(disc) + "/100)";
+            case DeckType::Magic:     return "Win a run with Red Deck";
+            case DeckType::Nebula:    return "Win a run with Blue Deck";
+            case DeckType::Ghost:     return "Win a run with Yellow Deck";
+            case DeckType::Abandoned: return "Win a run with Green Deck";
+            case DeckType::Checkered: return "Win a run with Black Deck";
+            case DeckType::Zodiac:    return "Win a run on Red Stake or higher";
+            case DeckType::Painted:   return "Win a run on Green Stake or higher";
+            case DeckType::Anaglyph:  return "Win a run on Black Stake or higher";
+            case DeckType::Plasma:    return "Win a run on Blue Stake or higher";
+            case DeckType::Erratic:   return "Win a run on Orange Stake or higher";
+            default:                  return "Unlocked";
+        }
+    }
+
+    bool isStakeUnlocked(DeckType deck, StakeId stake) const {
+        if (unlockAll) return true;
+        const std::size_t d = static_cast<std::size_t>(deck);
+        if (d >= deckMaxStake.size()) return false;
+        return static_cast<int>(stake) <= static_cast<int>(deckMaxStake[d]);
+    }
+
+    bool areChallengesUnlocked() const {
+        return unlockAll || distinctDecksWon() >= 5;
+    }
+
+    void recordWin(DeckType deck, StakeId stake) {
+        ++totalWins;
+        const std::size_t d = static_cast<std::size_t>(deck);
+        if (d < deckWins.size()) {
+            ++deckWins[d];
+            const uint8_t nextUnlocked = static_cast<uint8_t>(std::min(8, static_cast<int>(stake) + 1));
+            if (nextUnlocked > deckMaxStake[d]) {
+                deckMaxStake[d] = nextUnlocked;
+            }
+        }
     }
 
     void markJokerDiscovered(JokerId id) {

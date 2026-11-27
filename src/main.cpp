@@ -188,7 +188,7 @@ int main(int argc, char* argv[]) {
         const unsigned int pressed = pad.Buttons & ~prevButtons;
         prevButtons = pad.Buttons;
 
-        if (pressed & PSP_CTRL_SELECT) {
+        if ((pressed & PSP_CTRL_SELECT) && game.phase() != GamePhase::DeckSelect) {
             audio.toggleMute();
             lobby.pause.muted = audio.isMuted();
         }
@@ -207,7 +207,8 @@ int main(int argc, char* argv[]) {
         const GamePhase phase = game.phase();
         const bool inRunPhase = (phase == GamePhase::BlindSelect || phase == GamePhase::Playing ||
                                  phase == GamePhase::RoundWon || phase == GamePhase::Shop ||
-                                 phase == GamePhase::BoosterPack || phase == GamePhase::GameOver);
+                                 phase == GamePhase::BoosterPack || phase == GamePhase::Victory ||
+                                 phase == GamePhase::GameOver);
 
         if (inRunPhase && lobby.pause.open) {
             constexpr int kPauseRows = 6;
@@ -337,44 +338,99 @@ int main(int argc, char* argv[]) {
                 }
             }
         } else if (phase == GamePhase::DeckSelect) {
-            if (pressed & PSP_CTRL_LTRIGGER) {
-                lobby.challengeMode = false;
-                audio.play(Sfx::Button);
-            }
-            if (pressed & PSP_CTRL_RTRIGGER) {
-                lobby.challengeMode = true;
-                audio.play(Sfx::Button);
-            }
-            if (!lobby.challengeMode) {
-                const int deckCount = static_cast<int>(DeckType::Count);
-                const int stakeCount = static_cast<int>(StakeId::Count);
-                if (moveLeft) { lobby.deckCursor = (lobby.deckCursor + deckCount - 1) % deckCount; audio.play(Sfx::CardSelect); }
-                if (moveRight) { lobby.deckCursor = (lobby.deckCursor + 1) % deckCount; audio.play(Sfx::CardSelect); }
-                if (moveUp) { lobby.stakeCursor = (lobby.stakeCursor + stakeCount - 1) % stakeCount; audio.play(Sfx::Button); }
-                if (moveDown) { lobby.stakeCursor = (lobby.stakeCursor + 1) % stakeCount; audio.play(Sfx::Button); }
+            if (lobby.editingSeed) {
+                static constexpr const char kSeedAlpha[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+                if (lobby.customSeed.size() != 8) lobby.customSeed = "BALATRO1";
+                if (moveLeft) { lobby.seedCharIdx = (lobby.seedCharIdx + 7) % 8; audio.play(Sfx::Button); }
+                if (moveRight) { lobby.seedCharIdx = (lobby.seedCharIdx + 1) % 8; audio.play(Sfx::Button); }
+                if (moveUp || moveDown) {
+                    const char cur = lobby.customSeed[lobby.seedCharIdx];
+                    int idx = 0;
+                    for (int k = 0; k < 36; ++k) { if (kSeedAlpha[k] == cur) { idx = k; break; } }
+                    idx = (idx + (moveUp ? 1 : 35)) % 36;
+                    lobby.customSeed[lobby.seedCharIdx] = kSeedAlpha[idx];
+                    audio.play(Sfx::CardSelect);
+                }
+                if (pressed & PSP_CTRL_SQUARE) {
+                    lobby.customSeed.clear();
+                    lobby.editingSeed = false;
+                    audio.play(Sfx::Button);
+                }
+                if (pressed & (PSP_CTRL_CROSS | PSP_CTRL_TRIANGLE)) {
+                    lobby.editingSeed = false;
+                    audio.play(Sfx::Button);
+                }
+                if (pressed & PSP_CTRL_CIRCLE) {
+                    lobby.editingSeed = false;
+                    audio.play(Sfx::Cancel);
+                }
             } else {
-                const int chalCount = static_cast<int>(ChallengeId::Count) - 1;
-                if (moveLeft) { lobby.challengeCursor = ((lobby.challengeCursor - 2 + chalCount) % chalCount) + 1; audio.play(Sfx::CardSelect); }
-                if (moveRight) { lobby.challengeCursor = (lobby.challengeCursor % chalCount) + 1; audio.play(Sfx::CardSelect); }
-            }
-            if (pressed & (PSP_CTRL_CIRCLE | PSP_CTRL_START)) {
-                audio.play(Sfx::Cancel);
-                game.setPhase(GamePhase::MainMenu);
-            }
-            if (pressed & PSP_CTRL_CROSS) {
-                audio.play(Sfx::Button);
-                const uint32_t seed = static_cast<uint32_t>(std::time(nullptr)) ^ SDL_GetTicks();
-                const DeckType dt = lobby.challengeMode ? DeckType::Red : static_cast<DeckType>(lobby.deckCursor);
-                const StakeId st = lobby.challengeMode ? StakeId::White : static_cast<StakeId>(lobby.stakeCursor);
-                const ChallengeId ch = lobby.challengeMode ? static_cast<ChallengeId>(lobby.challengeCursor) : ChallengeId::None;
-                game.startNewRun(seed, dt, true, st, ch);
-                ++lobby.profile.totalRuns;
-                recordedAnte8Win = false;
-                syncProfileAndSaveRun(true);
-                animator.reset();
-                animator.syncRoundScore(game.roundScore());
-                focusZone = FocusZone::Hand;
-                cursorIdx = 0;
+                if (pressed & PSP_CTRL_LTRIGGER) {
+                    lobby.challengeMode = false;
+                    audio.play(Sfx::Button);
+                }
+                if (pressed & PSP_CTRL_RTRIGGER) {
+                    lobby.challengeMode = true;
+                    audio.play(Sfx::Button);
+                }
+                if (pressed & PSP_CTRL_SELECT) {
+                    lobby.profile.unlockAll = !lobby.profile.unlockAll;
+                    saveMgr.saveProfile(lobby.profile);
+                    audio.play(Sfx::Tarot);
+                }
+                if (pressed & PSP_CTRL_TRIANGLE) {
+                    lobby.editingSeed = true;
+                    lobby.seedCharIdx = 0;
+                    if (lobby.customSeed.empty()) lobby.customSeed = "BALATRO1";
+                    audio.play(Sfx::Button);
+                }
+                if (!lobby.challengeMode) {
+                    const int deckCount = static_cast<int>(DeckType::Count);
+                    const int stakeCount = static_cast<int>(StakeId::Count);
+                    bool deckChanged = false;
+                    if (moveLeft) { lobby.deckCursor = (lobby.deckCursor + deckCount - 1) % deckCount; deckChanged = true; audio.play(Sfx::CardSelect); }
+                    if (moveRight) { lobby.deckCursor = (lobby.deckCursor + 1) % deckCount; deckChanged = true; audio.play(Sfx::CardSelect); }
+                    if (deckChanged && !lobby.profile.unlockAll) {
+                        const int maxUnl = std::min(stakeCount - 1,
+                            static_cast<int>(lobby.profile.deckMaxStake[static_cast<std::size_t>(lobby.deckCursor)]));
+                        lobby.stakeCursor = std::clamp(lobby.stakeCursor, 0, maxUnl);
+                    }
+                    if (moveUp) { lobby.stakeCursor = (lobby.stakeCursor + stakeCount - 1) % stakeCount; audio.play(Sfx::Button); }
+                    if (moveDown) { lobby.stakeCursor = (lobby.stakeCursor + 1) % stakeCount; audio.play(Sfx::Button); }
+                } else {
+                    const int chalCount = static_cast<int>(ChallengeId::Count) - 1;
+                    if (moveLeft) { lobby.challengeCursor = ((lobby.challengeCursor - 2 + chalCount) % chalCount) + 1; audio.play(Sfx::CardSelect); }
+                    if (moveRight) { lobby.challengeCursor = (lobby.challengeCursor % chalCount) + 1; audio.play(Sfx::CardSelect); }
+                }
+                if (pressed & (PSP_CTRL_CIRCLE | PSP_CTRL_START)) {
+                    audio.play(Sfx::Cancel);
+                    game.setPhase(GamePhase::MainMenu);
+                }
+                if (pressed & PSP_CTRL_CROSS) {
+                    const DeckType dt = lobby.challengeMode ? DeckType::Red : static_cast<DeckType>(lobby.deckCursor);
+                    const StakeId st = lobby.challengeMode ? StakeId::White : static_cast<StakeId>(lobby.stakeCursor);
+                    const ChallengeId ch = lobby.challengeMode ? static_cast<ChallengeId>(lobby.challengeCursor) : ChallengeId::None;
+                    const bool canStart = lobby.challengeMode
+                        ? lobby.profile.areChallengesUnlocked()
+                        : (lobby.profile.isDeckUnlocked(dt) && lobby.profile.isStakeUnlocked(dt, st));
+                    if (!canStart) {
+                        audio.play(Sfx::Cancel);
+                    } else {
+                        audio.play(Sfx::Button);
+                        const bool hasCustom = !lobby.customSeed.empty();
+                        const uint32_t seed = hasCustom
+                            ? GameState::hashSeedText(lobby.customSeed)
+                            : (static_cast<uint32_t>(std::time(nullptr)) ^ SDL_GetTicks());
+                        game.startNewRun(seed, dt, true, st, ch, hasCustom ? lobby.customSeed : "");
+                        ++lobby.profile.totalRuns;
+                        recordedAnte8Win = false;
+                        syncProfileAndSaveRun(true);
+                        animator.reset();
+                        animator.syncRoundScore(game.roundScore());
+                        focusZone = FocusZone::Hand;
+                        cursorIdx = 0;
+                    }
+                }
             }
         } else if (phase == GamePhase::Collection) {
             const int total = (lobby.collectionTab == 0)
@@ -545,12 +601,11 @@ int main(int argc, char* argv[]) {
                             if (sb.totalScore > lobby.profile.bestHandScore) {
                                 lobby.profile.bestHandScore = sb.totalScore;
                             }
-                            if (game.phase() == GamePhase::RoundWon &&
+                            if ((game.phase() == GamePhase::RoundWon || game.phase() == GamePhase::Victory) &&
                                 game.ante() >= 8 && game.blindType() == BlindType::Boss &&
                                 !recordedAnte8Win) {
                                 recordedAnte8Win = true;
-                                ++lobby.profile.totalWins;
-                                ++lobby.profile.deckWins[static_cast<std::size_t>(game.deckType())];
+                                lobby.profile.recordWin(game.deckType(), game.stake());
                             }
                             syncProfileAndSaveRun(true);
                             animator.startScoring(game.lastPlayedCards(), sb, scoreBefore, game.roundScore());
@@ -605,6 +660,38 @@ int main(int argc, char* argv[]) {
                     if (pressed & PSP_CTRL_TRIANGLE) {
                         if (game.sellJoker(cursorIdx)) { audio.play(Sfx::Coin); syncProfileAndSaveRun(true); }
                     }
+                }
+            } else if (game.phase() == GamePhase::Victory) {
+                if (!playedWinSfx) {
+                    audio.play(Sfx::Win);
+                    animator.spawnBurst(300.0f, 120.0f, 24, 255, 214, 72);
+                    playedWinSfx = true;
+                }
+                if (pressed & PSP_CTRL_CROSS) {
+                    audio.play(Sfx::Coin);
+                    game.continueEndless();
+                    syncProfileAndSaveRun(true);
+                    focusZone = FocusZone::Shop;
+                    cursorIdx = 0;
+                }
+                if (pressed & PSP_CTRL_SQUARE) {
+                    audio.play(Sfx::Button);
+                    const uint32_t seed = static_cast<uint32_t>(std::time(nullptr)) ^ SDL_GetTicks();
+                    game.startNewRun(seed, game.deckType(), true, game.stake(), game.challenge());
+                    ++lobby.profile.totalRuns;
+                    recordedAnte8Win = false;
+                    syncProfileAndSaveRun(true);
+                    animator.reset();
+                    animator.syncRoundScore(game.roundScore());
+                    focusZone = FocusZone::Hand;
+                    cursorIdx = 0;
+                    playedWinSfx = false;
+                }
+                if (pressed & PSP_CTRL_CIRCLE) {
+                    audio.play(Sfx::Cancel);
+                    syncProfileAndSaveRun(true);
+                    game.setPhase(GamePhase::MainMenu);
+                    lobby.menuCursor = 0;
                 }
             } else if (game.phase() == GamePhase::RoundWon) {
                 if (!playedWinSfx) {
@@ -828,7 +915,7 @@ int main(int argc, char* argv[]) {
         const GamePhase exitPhase = game.phase();
         if (exitPhase == GamePhase::BlindSelect || exitPhase == GamePhase::Playing ||
             exitPhase == GamePhase::RoundWon || exitPhase == GamePhase::Shop ||
-            exitPhase == GamePhase::BoosterPack) {
+            exitPhase == GamePhase::BoosterPack || exitPhase == GamePhase::Victory) {
             syncProfileAndSaveRun(true);
         }
     }

@@ -51,6 +51,9 @@ struct LobbyUIState {
     int stakeCursor = 0;        // 0..StakeId::Count-1
     bool challengeMode = false;
     int challengeCursor = 1;    // 1..ChallengeId::Count-1
+    bool editingSeed = false;
+    int seedCharIdx = 0;        // 0..7
+    std::string customSeed;     // empty = Random
     int collectionTab = 0;      // 0=Jokers, 1=Consumables
     int collectionCursor = 0;
     ProfileData profile{};

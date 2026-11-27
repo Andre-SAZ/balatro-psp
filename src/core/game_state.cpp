@@ -132,8 +132,41 @@ void GameState::buildStandardDeck() {
     nextCardId_ = nextId;
 }
 
+uint32_t GameState::hashSeedText(const std::string& text) {
+    uint32_t h = 2166136261u;
+    for (unsigned char c : text) {
+        if (c >= 'a' && c <= 'z') c = static_cast<unsigned char>(c - 'a' + 'A');
+        h ^= c;
+        h *= 16777619u;
+    }
+    return h == 0 ? 1u : h;
+}
+
+std::string GameState::formatSeedFromUint(uint32_t seed) {
+    static constexpr const char kChars[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    std::string out(8, 'A');
+    uint32_t x = seed ^ 0x9E3779B9u;
+    for (int i = 0; i < 8; ++i) {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        out[i] = kChars[x % 36u];
+    }
+    return out;
+}
+
+void GameState::continueEndless() {
+    if (phase_ != GamePhase::Victory) return;
+    endlessMode_ = true;
+    enterShop();
+}
+
 void GameState::startNewRun(uint32_t seed, DeckType deck, bool goToBlindSelect,
-                            StakeId stake, ChallengeId challenge) {
+                            StakeId stake, ChallengeId challenge,
+                            const std::string& seedText) {
+    seed_ = seed;
+    seedText_ = seedText.empty() ? formatSeedFromUint(seed) : seedText;
+    endlessMode_ = false;
     rng_.seed(seed);
     deckType_ = deck;
     stake_ = (challenge == ChallengeId::OnAKnifeEdge && static_cast<int>(stake) < static_cast<int>(StakeId::Green))
@@ -1735,7 +1768,11 @@ ScoreBreakdown GameState::playSelectedHand() {
     }
 
     if (roundScore_ >= blindInfo_.targetScore) {
-        phase_ = GamePhase::RoundWon;
+        if (ante_ >= 8 && blindType_ == BlindType::Boss && !endlessMode_) {
+            phase_ = GamePhase::Victory;
+        } else {
+            phase_ = GamePhase::RoundWon;
+        }
         int ninesInDeck = 0;
         for (const Card& c : fullDeck_) {
             if (c.enhancement != Enhancement::Stone && c.rank == Rank::Nine) ++ninesInDeck;
@@ -2133,6 +2170,9 @@ void GameState::restoreFromSnapshot(const Snapshot& snap) {
     pendingTags_ = snap.pendingTags;
     stake_ = snap.stake;
     challenge_ = snap.challenge;
+    seed_ = snap.seed;
+    seedText_ = snap.seedText.empty() ? formatSeedFromUint(snap.seed) : snap.seedText;
+    endlessMode_ = snap.endlessMode;
     roundBonusHandSize_ = 0;
     packReturnPhase_ = GamePhase::Shop;
     packChoices_.clear();

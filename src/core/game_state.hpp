@@ -22,6 +22,7 @@ enum class GamePhase : uint8_t {
     RoundWon,
     Shop,
     BoosterPack,
+    Victory,
     GameOver
 };
 
@@ -155,7 +156,12 @@ public:
     void setPhase(GamePhase phase) { phase_ = phase; }
 
     void startNewRun(uint32_t seed, DeckType deck = DeckType::Red, bool goToBlindSelect = false,
-                     StakeId stake = StakeId::White, ChallengeId challenge = ChallengeId::None);
+                     StakeId stake = StakeId::White, ChallengeId challenge = ChallengeId::None,
+                     const std::string& seedText = "");
+    void continueEndless();
+
+    static uint32_t hashSeedText(const std::string& text);
+    static std::string formatSeedFromUint(uint32_t seed);
     void startBlind(int ante, BlindType type);
     void startBlind(int ante, BlindType type, BossEffect forcedBoss);
     void openBlindSelectForNext();
@@ -267,6 +273,11 @@ public:
         // Stakes & Challenges
         StakeId stake = StakeId::White;
         ChallengeId challenge = ChallengeId::None;
+
+        // Seeded runs & Endless Mode
+        uint32_t seed = 0;
+        std::string seedText;
+        bool endlessMode = false;
     };
 
     void restoreFromSnapshot(const Snapshot& snap);
@@ -304,6 +315,9 @@ public:
     DeckType deckType() const { return deckType_; }
     StakeId stake() const { return stake_; }
     ChallengeId challenge() const { return challenge_; }
+    uint32_t seed() const { return seed_; }
+    const std::string& seedText() const { return seedText_; }
+    bool endlessMode() const { return endlessMode_; }
     SortMode sortMode() const { return sortMode_; }
     int ante() const { return ante_; }
     BlindType blindType() const { return blindType_; }
@@ -439,6 +453,9 @@ private:
 
     StakeId stake_ = StakeId::White;
     ChallengeId challenge_ = ChallengeId::None;
+    uint32_t seed_ = 0;
+    std::string seedText_ = "BALATRO1";
+    bool endlessMode_ = false;
 };
 
 } // namespace balatro

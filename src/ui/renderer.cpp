@@ -221,24 +221,32 @@ void GameRenderer::drawDeckSelect(const UIAnimator& anim, const LobbyUIState& lo
     drawIconButton(248, 20, 186, 20, isChal ? SDL_Color{184, 92, 34, 255} : kColSubPanel,
                    isChal ? kColGold : kColBorder, BtnIcon::R1, "CHALLENGES (10)", kColWhite, FontSize::Tiny);
 
+    bool canStartRun = true;
     if (!isChal) {
         const DeckType dt = static_cast<DeckType>(lobby.deckCursor % static_cast<int>(DeckType::Count));
         const DeckDef& def = getDeckDef(dt);
         const StakeId st = static_cast<StakeId>(lobby.stakeCursor % static_cast<int>(StakeId::Count));
         const StakeDef& sdef = getStakeDef(st);
+        const bool deckUnlocked = lobby.profile.isDeckUnlocked(dt);
+        const bool stakeUnlocked = deckUnlocked && lobby.profile.isStakeUnlocked(dt, st);
+        canStartRun = deckUnlocked && stakeUnlocked;
 
         if (SDL_Texture* enh = assets_.enhancers()) {
             const int prevIdx = (lobby.deckCursor + static_cast<int>(DeckType::Count) - 1) % static_cast<int>(DeckType::Count);
             const int nextIdx = (lobby.deckCursor + 1) % static_cast<int>(DeckType::Count);
-            const DeckDef& prevDef = getDeckDef(static_cast<DeckType>(prevIdx));
-            const DeckDef& nextDef = getDeckDef(static_cast<DeckType>(nextIdx));
+            const DeckType prevDt = static_cast<DeckType>(prevIdx);
+            const DeckType nextDt = static_cast<DeckType>(nextIdx);
+            const DeckDef& prevDef = getDeckDef(prevDt);
+            const DeckDef& nextDef = getDeckDef(nextDt);
+            const bool prevUnl = lobby.profile.isDeckUnlocked(prevDt);
+            const bool nextUnl = lobby.profile.isDeckUnlocked(nextDt);
 
             SDL_SetTextureColorMod(enh, 150, 150, 150);
-            SDL_Rect pSrc{prevDef.spriteCol * kCardW, prevDef.spriteRow * kCardH, kCardW, kCardH};
+            SDL_Rect pSrc{(prevUnl ? prevDef.spriteCol : 4) * kCardW, (prevUnl ? prevDef.spriteRow : 0) * kCardH, kCardW, kCardH};
             SDL_Rect pDst{134, 62, kCardW, kCardH};
             SDL_RenderCopy(r_, enh, &pSrc, &pDst);
 
-            SDL_Rect nSrc{nextDef.spriteCol * kCardW, nextDef.spriteRow * kCardH, kCardW, kCardH};
+            SDL_Rect nSrc{(nextUnl ? nextDef.spriteCol : 4) * kCardW, (nextUnl ? nextDef.spriteRow : 0) * kCardH, kCardW, kCardH};
             SDL_Rect nDst{kScreenWidth - 134 - kCardW, 62, kCardW, kCardH};
             SDL_RenderCopy(r_, enh, &nSrc, &nDst);
             SDL_SetTextureColorMod(enh, 255, 255, 255);
@@ -246,56 +254,131 @@ void GameRenderer::drawDeckSelect(const UIAnimator& anim, const LobbyUIState& lo
             const int bob = static_cast<int>(std::sin(anim.time() * 3.0f) * 2.5f);
             const int cw = 48, ch = 64;
             const int cx = (kScreenWidth - cw) / 2;
-            const int cy = 50 + bob;
+            const int cy = 48 + bob;
             SDL_Rect sh{cx + 3, cy + 4, cw, ch};
             SDL_SetRenderDrawColor(r_, 0, 0, 0, 120);
             SDL_RenderFillRect(r_, &sh);
 
-            SDL_Rect cSrc{def.spriteCol * kCardW, def.spriteRow * kCardH, kCardW, kCardH};
+            if (!deckUnlocked) SDL_SetTextureColorMod(enh, 170, 170, 185);
+            SDL_Rect cSrc{(deckUnlocked ? def.spriteCol : 4) * kCardW, (deckUnlocked ? def.spriteRow : 0) * kCardH, kCardW, kCardH};
             SDL_Rect cDst{cx, cy, cw, ch};
             SDL_RenderCopy(r_, enh, &cSrc, &cDst);
+            SDL_SetTextureColorMod(enh, 255, 255, 255);
 
-            SDL_SetRenderDrawColor(r_, 255, 215, 64, 255);
+            // Highest beaten Stake sticker on top-right of Deck card
+            const uint8_t maxSt = lobby.profile.deckMaxStake[static_cast<std::size_t>(dt)];
+            if (deckUnlocked && maxSt > 0 && assets_.chips()) {
+                const StakeDef& beatenDef = getStakeDef(static_cast<StakeId>(std::min<int>(7, maxSt - 1)));
+                SDL_Rect bSrc{beatenDef.chipCol * 20, beatenDef.chipRow * 20, 20, 20};
+                SDL_Rect bDst{cx + cw - 15, cy - 3, 18, 18};
+                SDL_RenderCopy(r_, assets_.chips(), &bSrc, &bDst);
+            }
+
+            SDL_Color borderC = deckUnlocked ? kColGold : kColRed;
+            SDL_SetRenderDrawColor(r_, borderC.r, borderC.g, borderC.b, 255);
             SDL_Rect hl{cx - 2, cy - 2, cw + 4, ch + 4};
             SDL_RenderDrawRect(r_, &hl);
         }
 
-        assets_.drawText("<  " + std::string(def.name) + "  >  (Wins: " +
-                         std::to_string(lobby.profile.deckWins[static_cast<std::size_t>(dt)]) + ")",
-                         kScreenWidth / 2, 120, kColWhite, FontSize::Small, true);
-        assets_.drawTextWrapped(def.description, kScreenWidth / 2, 134, 380, kColGold, FontSize::Small, true, true, 2);
+        if (!deckUnlocked) {
+            assets_.drawText("<  " + std::string(def.name) + " [LOCKED]  >",
+                             kScreenWidth / 2, 118, kColRed, FontSize::Small, true);
+            assets_.drawTextWrapped("Unlock: " + lobby.profile.deckUnlockRequirement(dt),
+                                    kScreenWidth / 2, 134, 380, kColGold, FontSize::Small, true, true, 2);
+        } else {
+            assets_.drawText("<  " + std::string(def.name) + "  >  (Wins: " +
+                             std::to_string(lobby.profile.deckWins[static_cast<std::size_t>(dt)]) + ")",
+                             kScreenWidth / 2, 118, kColWhite, FontSize::Small, true);
+            assets_.drawTextWrapped(def.description, kScreenWidth / 2, 134, 380, kColGold, FontSize::Small, true, true, 2);
+        }
 
         // Stake selector bar (UP/DOWN)
-        drawPanel(54, 160, 372, 48, kColSubPanel, kColGold);
+        drawPanel(54, 160, 372, 46, kColSubPanel, stakeUnlocked ? kColGold : kColRed);
         if (SDL_Texture* chTex = assets_.chips()) {
+            if (!stakeUnlocked) SDL_SetTextureColorMod(chTex, 110, 110, 110);
             SDL_Rect cSrc{sdef.chipCol * 20, sdef.chipRow * 20, 20, 20};
-            SDL_Rect cDst{64, 173, 22, 22};
+            SDL_Rect cDst{64, 172, 22, 22};
             SDL_RenderCopy(r_, chTex, &cSrc, &cDst);
+            SDL_SetTextureColorMod(chTex, 255, 255, 255);
         }
-        drawButtonIcon(BtnIcon::Up, 90, 165, 13);
-        drawButtonIcon(BtnIcon::Down, 90, 188, 13);
-        assets_.drawText(std::string(sdef.name) + " (" + std::to_string(lobby.stakeCursor + 1) + "/8)",
-                         260, 164, kColWhite, FontSize::Small, true);
-        assets_.drawTextWrapped(sdef.description, 260, 180, 306, {170, 216, 255, 255}, FontSize::Small, true, true, 2);
+        drawButtonIcon(BtnIcon::Up, 90, 164, 13);
+        drawButtonIcon(BtnIcon::Down, 90, 187, 13);
+        const std::string stTitle = std::string(sdef.name) + " (" + std::to_string(lobby.stakeCursor + 1) + "/8)" +
+                                    (stakeUnlocked ? "" : " [LOCKED]");
+        assets_.drawText(stTitle, 260, 163, stakeUnlocked ? kColWhite : kColRed, FontSize::Small, true);
+        const std::string stDesc = stakeUnlocked
+            ? std::string(sdef.description)
+            : (deckUnlocked ? "Win Ante 8 on the previous Stake with this Deck" : "Unlock this Deck first");
+        assets_.drawTextWrapped(stDesc, 260, 179, 306,
+                                stakeUnlocked ? SDL_Color{170, 216, 255, 255} : kColMuted,
+                                FontSize::Small, true, true, 2);
     } else {
+        const bool chalUnlocked = lobby.profile.areChallengesUnlocked();
+        canStartRun = chalUnlocked;
         const int cMax = static_cast<int>(ChallengeId::Count) - 1;
         const int cIdx = std::clamp(lobby.challengeCursor, 1, cMax);
         const ChallengeDef& cdef = getChallengeDef(static_cast<ChallengeId>(cIdx));
 
-        drawPanel(54, 54, 372, 148, kColSubPanel, kColGold);
-        assets_.drawText("CHALLENGE " + std::to_string(cIdx) + " / " + std::to_string(cMax),
-                         kScreenWidth / 2, 68, kColMuted, FontSize::Small, true);
-        assets_.drawText("<   " + std::string(cdef.name) + "   >",
-                         kScreenWidth / 2, 94, kColGold, FontSize::Large, true);
-        assets_.drawText(cdef.description, kScreenWidth / 2, 134, kColWhite, FontSize::Small, true);
-        assets_.drawText("Beat Ante 8 under special rules!", kScreenWidth / 2, 166, kColMuted, FontSize::Tiny, true);
+        drawPanel(54, 54, 372, 148, kColSubPanel, chalUnlocked ? kColGold : kColRed);
+        if (!chalUnlocked) {
+            assets_.drawText("CHALLENGES LOCKED", kScreenWidth / 2, 82, kColRed, FontSize::Large, true);
+            assets_.drawText("Win a run with 5 different Decks to unlock (" +
+                             std::to_string(lobby.profile.distinctDecksWon()) + "/5)",
+                             kScreenWidth / 2, 120, kColGold, FontSize::Small, true);
+            assets_.drawText("Or press SELECT to toggle Unlock All",
+                             kScreenWidth / 2, 152, kColMuted, FontSize::Tiny, true);
+        } else {
+            assets_.drawText("CHALLENGE " + std::to_string(cIdx) + " / " + std::to_string(cMax),
+                             kScreenWidth / 2, 68, kColMuted, FontSize::Small, true);
+            assets_.drawText("<   " + std::string(cdef.name) + "   >",
+                             kScreenWidth / 2, 94, kColGold, FontSize::Large, true);
+            assets_.drawTextWrapped(cdef.description, kScreenWidth / 2, 130, 344, kColWhite, FontSize::Small, true, true, 2);
+            assets_.drawText("Beat Ante 8 under special rules!", kScreenWidth / 2, 170, kColMuted, FontSize::Tiny, true);
+        }
     }
 
-    drawIconButton(116, 218, 118, 26, {32, 114, 216, 255}, {132, 200, 255, 255},
-                   BtnIcon::Cross, "START RUN", kColWhite, FontSize::Small);
+    drawIconButton(64, 214, 114, 24,
+                   canStartRun ? SDL_Color{32, 114, 216, 255} : SDL_Color{42, 48, 56, 220},
+                   canStartRun ? SDL_Color{132, 200, 255, 255} : kColBorder,
+                   BtnIcon::Cross, canStartRun ? "START RUN" : "LOCKED",
+                   canStartRun ? kColWhite : kColMuted, FontSize::Small);
 
-    drawIconButton(246, 218, 118, 26, {184, 52, 48, 255}, {255, 136, 128, 255},
+    const std::string seedBtnTxt = lobby.customSeed.empty() ? "SEED: RNG" : ("SEED:" + lobby.customSeed.substr(0, 6));
+    drawIconButton(184, 214, 112, 24, {96, 62, 148, 255}, kColGold,
+                   BtnIcon::Triangle, seedBtnTxt, kColWhite, FontSize::Tiny);
+
+    drawIconButton(302, 214, 114, 24, {184, 52, 48, 255}, {255, 136, 128, 255},
                    BtnIcon::Circle, "BACK", kColWhite, FontSize::Small);
+
+    assets_.drawText(std::string("SELECT: Unlock All [") + (lobby.profile.unlockAll ? "ON" : "OFF") + "]",
+                     kScreenWidth / 2, 244, lobby.profile.unlockAll ? kColGreen : kColMuted, FontSize::Tiny, true);
+
+    if (lobby.editingSeed) {
+        SDL_Rect dim{0, 0, kScreenWidth, kScreenHeight};
+        SDL_SetRenderDrawColor(r_, 8, 12, 18, 190);
+        SDL_RenderFillRect(r_, &dim);
+
+        drawPanel(78, 64, 324, 144, {22, 28, 36, 250}, kColGold);
+        assets_.drawText("CUSTOM RUN SEED", kScreenWidth / 2, 74, kColGold, FontSize::Medium, true);
+        assets_.drawText("Use UP/DN to change letter, L/R to move", kScreenWidth / 2, 96, kColMuted, FontSize::Tiny, true);
+
+        const std::string shown = lobby.customSeed.empty() ? "BALATRO1" : lobby.customSeed;
+        for (int i = 0; i < 8; ++i) {
+            const int bx = 104 + i * 34;
+            const int by = 118;
+            const bool sel = (i == lobby.seedCharIdx);
+            drawPanel(bx, by, 30, 34, sel ? SDL_Color{34, 96, 174, 255} : kColSubPanel, sel ? kColGold : kColBorder);
+            std::string ch(1, i < static_cast<int>(shown.size()) ? shown[i] : 'A');
+            assets_.drawText(ch, bx + 15, by + 8, sel ? kColGold : kColWhite, FontSize::Medium, true);
+        }
+
+        drawIconButton(96, 168, 92, 22, {42, 132, 74, 255}, kColGreen,
+                       BtnIcon::Cross, "CONFIRM", kColWhite, FontSize::Tiny);
+        drawIconButton(194, 168, 92, 22, {168, 108, 32, 255}, kColGold,
+                       BtnIcon::Square, "RANDOM", kColWhite, FontSize::Tiny);
+        drawIconButton(292, 168, 92, 22, {168, 46, 44, 255}, {255, 136, 128, 255},
+                       BtnIcon::Circle, "CANCEL", kColWhite, FontSize::Tiny);
+    }
 }
 
 void GameRenderer::drawCollection(const UIAnimator& anim, const LobbyUIState& lobby) {
@@ -884,7 +967,9 @@ void GameRenderer::drawSidebar(const GameState& game, const UIAnimator& anim) {
 
     drawPanel(8, 238, 52, 26, kColSubPanel, kColBorder);
     assets_.drawText("Ante", 34, 240, kColMuted, FontSize::Tiny, true);
-    assets_.drawText(std::to_string(game.ante()) + "/8", 34, 250, kColGold, FontSize::Small, true);
+    const std::string anteStr = game.endlessMode() ? (std::to_string(game.ante()) + "+")
+                                                   : (std::to_string(game.ante()) + "/8");
+    assets_.drawText(anteStr, 34, 250, kColGold, FontSize::Small, true);
 
     drawPanel(64, 238, 52, 26, kColSubPanel, kColBorder);
     assets_.drawText("Round", 90, 240, kColMuted, FontSize::Tiny, true);
@@ -1371,14 +1456,34 @@ void GameRenderer::drawModals(const GameState& game, const UIAnimator& anim) {
                          300, 134, kColGold, FontSize::Medium, true);
         drawIconButton(204, 156, 192, 20, {30, 114, 212, 255}, {126, 194, 255, 255},
                        BtnIcon::Cross, "Enter Shop", kColWhite, FontSize::Small);
+    } else if (game.phase() == GamePhase::Victory) {
+        drawPanel(134, 68, 332, 132, {24, 34, 44, 250}, kColGold);
+        assets_.drawText("YOU WIN!", 300, 76, kColGold, FontSize::Large, true);
+        const std::string modeInfo = (game.challenge() != ChallengeId::None)
+            ? std::string(getChallengeDef(game.challenge()).name)
+            : (std::string(getDeckDef(game.deckType()).name) + " - " + getStakeDef(game.stake()).name);
+        assets_.drawText("Ante 8 Cleared!  (" + modeInfo + ")", 300, 102, kColGreen, FontSize::Tiny, true);
+        assets_.drawText("Cash Out: +$" + std::to_string(game.lastRoundPayout()) +
+                         "   |   Seed: " + game.seedText(),
+                         300, 120, kColGold, FontSize::Small, true);
+        assets_.drawText("Continue into Endless Mode or start a New Run!",
+                         300, 140, kColWhite, FontSize::Tiny, true);
+
+        drawIconButton(146, 164, 102, 22, {30, 114, 212, 255}, {126, 194, 255, 255},
+                       BtnIcon::Cross, "ENDLESS", kColWhite, FontSize::Tiny);
+        drawIconButton(252, 164, 96, 22, {42, 132, 74, 255}, kColGreen,
+                       BtnIcon::Square, "NEW RUN", kColWhite, FontSize::Tiny);
+        drawIconButton(352, 164, 102, 22, {52, 60, 72, 255}, kColBorder,
+                       BtnIcon::Circle, "MAIN MENU", kColWhite, FontSize::Tiny);
     } else if (game.phase() == GamePhase::GameOver) {
-        drawPanel(144, 82, 312, 96, {44, 20, 24, 248}, kColRed);
-        assets_.drawText("GAME OVER", 300, 92, kColRed, FontSize::Large, true);
+        drawPanel(144, 78, 312, 104, {44, 20, 24, 248}, kColRed);
+        assets_.drawText("GAME OVER", 300, 86, kColRed, FontSize::Large, true);
         assets_.drawText("Reached Ante " + std::to_string(game.ante()) + " - " + game.blindInfo().name,
-                         300, 122, kColWhite, FontSize::Small, true);
-        drawIconButton(164, 150, 130, 20, {196, 52, 46, 255}, {255, 140, 132, 255},
+                         300, 114, kColWhite, FontSize::Small, true);
+        assets_.drawText("Seed: " + game.seedText(), 300, 132, kColGold, FontSize::Tiny, true);
+        drawIconButton(164, 152, 130, 20, {196, 52, 46, 255}, {255, 140, 132, 255},
                        BtnIcon::Cross, "New Run", kColWhite, FontSize::Tiny);
-        drawIconButton(306, 150, 130, 20, {46, 56, 68, 255}, kColBorder,
+        drawIconButton(306, 152, 130, 20, {46, 56, 68, 255}, kColBorder,
                        BtnIcon::Circle, "Main Menu", kColWhite, FontSize::Tiny);
     }
 }
@@ -1711,8 +1816,8 @@ void GameRenderer::drawPauseMenu(const GameState& game, const LobbyUIState& lobb
 
     assets_.drawText("PAUSED", kScreenWidth / 2, py + 8, kColGold, FontSize::Large, true);
     const std::string sub = std::string(getDeckDef(game.deckType()).name) +
-                            "  |  Ante " + std::to_string(game.ante()) +
-                            "  Round " + std::to_string(game.roundNumber());
+                            " | Ante " + std::to_string(game.ante()) +
+                            " | Seed: " + game.seedText();
     assets_.drawText(sub, kScreenWidth / 2, py + 30, kColMuted, FontSize::Tiny, true);
 
     static constexpr const char* kSpeedLabels[3] = {"1x", "2x", "4x"};

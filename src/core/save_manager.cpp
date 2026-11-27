@@ -10,8 +10,8 @@ namespace {
 
 constexpr uint32_t kProfileMagic = 0x504C5442u; // "BTLP"
 constexpr uint32_t kRunMagic = 0x524C5442u;     // "BTLR"
-constexpr uint32_t kProfileSaveVersion = 4u;
-constexpr uint32_t kRunSaveVersion = 8u;
+constexpr uint32_t kProfileSaveVersion = 5u;
+constexpr uint32_t kRunSaveVersion = 9u;
 
 template <typename T>
 void writePod(std::ofstream& out, const T& val) {
@@ -97,6 +97,8 @@ bool SaveManager::saveProfile(const ProfileData& profile) const {
     writePod(out, profile.deckWins);
     writePod(out, profile.discoveredJokers);
     writePod(out, profile.discoveredConsumables);
+    writePod(out, profile.deckMaxStake);
+    writePod(out, static_cast<uint8_t>(profile.unlockAll ? 1 : 0));
     out.flush();
     const bool ok = static_cast<bool>(out);
     out.close();
@@ -150,6 +152,17 @@ bool SaveManager::loadProfile(ProfileData& outProfile) const {
         if (!readPod(in, tmp.discoveredConsumables)) return false;
     }
 
+    if (version >= 5u) {
+        uint8_t uAll = 0;
+        if (!readPod(in, tmp.deckMaxStake) || !readPod(in, uAll)) return false;
+        tmp.unlockAll = (uAll != 0);
+    } else {
+        // Migrate legacy profile: any deck with wins has at least Red Stake unlocked
+        for (size_t i = 0; i < tmp.deckWins.size(); ++i) {
+            if (tmp.deckWins[i] > 0) tmp.deckMaxStake[i] = 1;
+        }
+    }
+
     outProfile = tmp;
     return true;
 }
@@ -158,7 +171,8 @@ bool SaveManager::saveRun(const GameState& game) const {
     // Only save active in-run phases
     const GamePhase ph = game.phase();
     if (ph != GamePhase::BlindSelect && ph != GamePhase::Playing &&
-        ph != GamePhase::RoundWon && ph != GamePhase::Shop) {
+        ph != GamePhase::RoundWon && ph != GamePhase::Shop &&
+        ph != GamePhase::BoosterPack && ph != GamePhase::Victory) {
         return false;
     }
 
@@ -288,6 +302,16 @@ bool SaveManager::saveRun(const GameState& game) const {
         writePod(out, flags);
         writePod(out, static_cast<int8_t>(j.perishableRounds));
     }
+
+    // Seeded runs & Endless Mode (v9)
+    writePod(out, static_cast<uint32_t>(game.seed()));
+    writePod(out, static_cast<uint8_t>(game.endlessMode() ? 1 : 0));
+    char seedBuf[8] = {'B','A','L','A','T','R','O','1'};
+    const std::string& st = game.seedText();
+    for (size_t i = 0; i < 8; ++i) {
+        seedBuf[i] = (i < st.size()) ? st[i] : ' ';
+    }
+    out.write(seedBuf, 8);
 
     out.flush();
     const bool ok = static_cast<bool>(out);
@@ -542,6 +566,18 @@ bool SaveManager::loadRun(GameState& outGame) const {
             j.rental = (flags & 2u) != 0;
             j.perishableRounds = perish;
         }
+    }
+
+    if (version >= 9u) {
+        uint32_t sd = 0;
+        uint8_t endM = 0;
+        char seedBuf[8] = {};
+        if (!readPod(in, sd) || !readPod(in, endM) || !in.read(seedBuf, 8)) return false;
+        snap.seed = sd;
+        snap.endlessMode = (endM != 0);
+        std::string s(seedBuf, 8);
+        while (!s.empty() && s.back() == ' ') s.pop_back();
+        snap.seedText = s.empty() ? GameState::formatSeedFromUint(sd) : s;
     }
 
     outGame.restoreFromSnapshot(snap);
