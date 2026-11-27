@@ -45,7 +45,16 @@ enum class Edition : uint8_t {
     Base = 0,
     Foil,
     Holographic,
-    Polychrome
+    Polychrome,
+    Negative
+};
+
+enum class Seal : uint8_t {
+    None = 0,
+    Gold,
+    Red,
+    Blue,
+    Purple
 };
 
 struct Card {
@@ -54,6 +63,7 @@ struct Card {
     Rank rank = Rank::Ace;
     Enhancement enhancement = Enhancement::None;
     Edition edition = Edition::Base;
+    Seal seal = Seal::None;
     int bonusChips = 0;
     bool selected = false;
     bool debuffed = false;

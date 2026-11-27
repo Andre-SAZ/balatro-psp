@@ -10,7 +10,8 @@ namespace {
 
 constexpr uint32_t kProfileMagic = 0x504C5442u; // "BTLP"
 constexpr uint32_t kRunMagic = 0x524C5442u;     // "BTLR"
-constexpr uint32_t kSaveVersion = 1u;
+constexpr uint32_t kProfileSaveVersion = 3u;
+constexpr uint32_t kRunSaveVersion = 5u;
 
 template <typename T>
 void writePod(std::ofstream& out, const T& val) {
@@ -31,13 +32,14 @@ void writeCards(std::ofstream& out, const std::vector<Card>& cards) {
         writePod(out, static_cast<uint8_t>(c.rank));
         writePod(out, static_cast<uint8_t>(c.enhancement));
         writePod(out, static_cast<uint8_t>(c.edition));
+        writePod(out, static_cast<uint8_t>(c.seal));
         writePod(out, static_cast<int32_t>(c.bonusChips));
         writePod(out, static_cast<uint8_t>(c.selected ? 1 : 0));
         writePod(out, static_cast<uint8_t>(c.debuffed ? 1 : 0));
     }
 }
 
-bool readCards(std::ifstream& in, std::vector<Card>& cards) {
+bool readCards(std::ifstream& in, std::vector<Card>& cards, uint32_t version) {
     uint32_t n = 0;
     if (!readPod(in, n) || n > 512) return false;
     cards.clear();
@@ -45,17 +47,23 @@ bool readCards(std::ifstream& in, std::vector<Card>& cards) {
     for (uint32_t i = 0; i < n; ++i) {
         Card c{};
         int32_t id = 0, bonus = 0;
-        uint8_t suit = 0, rank = 0, enh = 0, ed = 0, sel = 0, deb = 0;
+        uint8_t suit = 0, rank = 0, enh = 0, ed = 0, seal = 0, sel = 0, deb = 0;
         if (!readPod(in, id) || !readPod(in, suit) || !readPod(in, rank) ||
-            !readPod(in, enh) || !readPod(in, ed) || !readPod(in, bonus) ||
-            !readPod(in, sel) || !readPod(in, deb)) {
+            !readPod(in, enh) || !readPod(in, ed)) {
+            return false;
+        }
+        if (version >= 4u) {
+            if (!readPod(in, seal)) return false;
+        }
+        if (!readPod(in, bonus) || !readPod(in, sel) || !readPod(in, deb)) {
             return false;
         }
         c.id = id;
         c.suit = static_cast<Suit>(suit < 4 ? suit : 0);
         c.rank = static_cast<Rank>(rank < 13 ? rank : 0);
         c.enhancement = static_cast<Enhancement>(enh);
-        c.edition = static_cast<Edition>(ed);
+        c.edition = static_cast<Edition>(ed <= static_cast<uint8_t>(Edition::Negative) ? ed : 0);
+        c.seal = static_cast<Seal>(seal <= static_cast<uint8_t>(Seal::Purple) ? seal : 0);
         c.bonusChips = bonus;
         c.selected = (sel != 0);
         c.debuffed = (deb != 0);
@@ -79,7 +87,7 @@ bool SaveManager::saveProfile(const ProfileData& profile) const {
     if (!out) return false;
 
     writePod(out, kProfileMagic);
-    writePod(out, kSaveVersion);
+    writePod(out, kProfileSaveVersion);
     writePod(out, profile.totalRuns);
     writePod(out, profile.totalWins);
     writePod(out, profile.totalHandsPlayed);
@@ -103,18 +111,38 @@ bool SaveManager::loadProfile(ProfileData& outProfile) const {
 
     uint32_t magic = 0, version = 0;
     if (!readPod(in, magic) || !readPod(in, version)) return false;
-    if (magic != kProfileMagic || version != kSaveVersion) return false;
+    if (magic != kProfileMagic || version < 1u || version > kProfileSaveVersion) return false;
 
     ProfileData tmp{};
     if (!readPod(in, tmp.totalRuns) ||
         !readPod(in, tmp.totalWins) ||
         !readPod(in, tmp.totalHandsPlayed) ||
         !readPod(in, tmp.bestAnte) ||
-        !readPod(in, tmp.bestHandScore) ||
-        !readPod(in, tmp.deckWins) ||
-        !readPod(in, tmp.discoveredJokers) ||
-        !readPod(in, tmp.discoveredConsumables)) {
+        !readPod(in, tmp.bestHandScore)) {
         return false;
+    }
+
+    if (version < 3u) {
+        std::array<int32_t, 4> legacyDecks{};
+        if (!readPod(in, legacyDecks)) return false;
+        for (size_t i = 0; i < 4; ++i) tmp.deckWins[i] = legacyDecks[i];
+    } else {
+        if (!readPod(in, tmp.deckWins)) return false;
+    }
+
+    if (!readPod(in, tmp.discoveredJokers)) {
+        return false;
+    }
+
+    if (version == 1u) {
+        std::array<uint8_t, 16> legacy{};
+        if (!readPod(in, legacy)) return false;
+        for (size_t i = 0; i < 9; ++i) tmp.discoveredConsumables[i] = legacy[i];
+        for (size_t i = 0; i < 7; ++i) {
+            tmp.discoveredConsumables[static_cast<size_t>(ConsumableId::TheEmpress) + i] = legacy[9 + i];
+        }
+    } else {
+        if (!readPod(in, tmp.discoveredConsumables)) return false;
     }
 
     outProfile = tmp;
@@ -135,7 +163,7 @@ bool SaveManager::saveRun(const GameState& game) const {
     if (!out) return false;
 
     writePod(out, kRunMagic);
-    writePod(out, kSaveVersion);
+    writePod(out, kRunSaveVersion);
 
     // Header preview fields
     writePod(out, static_cast<uint8_t>(ph));
@@ -168,11 +196,18 @@ bool SaveManager::saveRun(const GameState& game) const {
     writeCards(out, game.hand());
     writeCards(out, game.discardPile());
 
-    // Owned Jokers (exact left-to-right order)
+    // Owned Jokers (exact left-to-right order + per-Joker runtime state + edition)
     const uint32_t jCount = static_cast<uint32_t>(game.jokers().size());
     writePod(out, jCount);
     for (const auto& j : game.jokers()) {
         writePod(out, static_cast<uint16_t>(j.id));
+        writePod(out, static_cast<int32_t>(j.bonusChips));
+        writePod(out, static_cast<int32_t>(j.bonusMult));
+        writePod(out, static_cast<int32_t>(j.xMultHundredths));
+        writePod(out, static_cast<int32_t>(j.counter));
+        writePod(out, static_cast<int32_t>(j.extraSellValue));
+        writePod(out, static_cast<int32_t>(j.targetSuitOrRank));
+        writePod(out, static_cast<uint8_t>(j.edition));
     }
 
     // Owned Consumables
@@ -191,6 +226,30 @@ bool SaveManager::saveRun(const GameState& game) const {
         writePod(out, static_cast<uint8_t>(offer.consumableId));
         writePod(out, static_cast<int32_t>(offer.price));
         writePod(out, static_cast<uint8_t>(offer.sold ? 1 : 0));
+        writePod(out, static_cast<uint8_t>(offer.edition));
+    }
+
+    // Run-level tracking for scaling/extinction Jokers & The Fool (v2..v4)
+    writePod(out, static_cast<uint8_t>(game.grosMichelExtinct() ? 1 : 0));
+    writePod(out, static_cast<int32_t>(game.tarotsUsedThisRun()));
+    writePod(out, static_cast<int32_t>(game.blindsSkippedThisRun()));
+    writePod(out, static_cast<int32_t>(game.discardsUsedThisRound()));
+    writePod(out, static_cast<uint32_t>(game.uniquePlanetsUsedMask()));
+    writePod(out, static_cast<uint16_t>(game.handsPlayedThisRoundMask()));
+    writePod(out, static_cast<uint8_t>(game.hasLastUsedConsumable() ? 1 : 0));
+    writePod(out, static_cast<uint8_t>(game.lastUsedConsumable()));
+
+    // Boss Blind progression & per-round state (v5)
+    writePod(out, static_cast<uint8_t>(game.currentAnteBoss()));
+    writePod(out, static_cast<uint32_t>(game.usedBossMask()));
+    writePod(out, static_cast<uint8_t>(game.mouthLockedHand()));
+    writePod(out, static_cast<int32_t>(game.disabledJokerIndex()));
+    writePod(out, static_cast<int32_t>(game.forcedSelectedCardId()));
+    writePod(out, static_cast<uint8_t>(game.verdantLeafCleared() ? 1 : 0));
+    const uint32_t pCount = static_cast<uint32_t>(game.playedCardIdsThisAnte().size());
+    writePod(out, pCount);
+    for (int cid : game.playedCardIdsThisAnte()) {
+        writePod(out, static_cast<int32_t>(cid));
     }
 
     out.flush();
@@ -211,7 +270,7 @@ RunSavePreview SaveManager::peekRunSave() const {
     uint8_t ph = 0, deck = 0, btype = 0;
     int32_t ante = 1, round = 1, money = 0;
     if (!readPod(in, magic) || !readPod(in, version)) return p;
-    if (magic != kRunMagic || version != kSaveVersion) return p;
+    if (magic != kRunMagic || version < 1u || version > kRunSaveVersion) return p;
     if (!readPod(in, ph) || !readPod(in, deck) || !readPod(in, ante) ||
         !readPod(in, btype) || !readPod(in, round) || !readPod(in, money)) {
         return p;
@@ -240,7 +299,7 @@ bool SaveManager::loadRun(GameState& outGame) const {
 
     uint32_t magic = 0, version = 0;
     if (!readPod(in, magic) || !readPod(in, version)) return false;
-    if (magic != kRunMagic || version != kSaveVersion) return false;
+    if (magic != kRunMagic || version < 1u || version > kRunSaveVersion) return false;
 
     GameState::Snapshot snap{};
     uint8_t ph = 0, deck = 0, btype = 0, sortM = 0;
@@ -280,19 +339,35 @@ bool SaveManager::loadRun(GameState& outGame) const {
         hl.timesPlayed = played;
     }
 
-    if (!readCards(in, snap.fullDeck) ||
-        !readCards(in, snap.drawPile) ||
-        !readCards(in, snap.hand) ||
-        !readCards(in, snap.discardPile)) {
+    if (!readCards(in, snap.fullDeck, version) ||
+        !readCards(in, snap.drawPile, version) ||
+        !readCards(in, snap.hand, version) ||
+        !readCards(in, snap.discardPile, version)) {
         return false;
     }
 
     uint32_t jCount = 0;
-    if (!readPod(in, jCount) || jCount > 16) return false;
+    if (!readPod(in, jCount) || jCount > 32) return false;
     for (uint32_t i = 0; i < jCount; ++i) {
         uint16_t jid = 0;
         if (!readPod(in, jid) || jid >= static_cast<uint16_t>(JokerId::Count)) return false;
-        snap.jokers.push_back(JokerInstance{static_cast<JokerId>(jid)});
+        JokerInstance ji{static_cast<JokerId>(jid)};
+        if (version >= 2u) {
+            if (!readPod(in, ji.bonusChips) ||
+                !readPod(in, ji.bonusMult) ||
+                !readPod(in, ji.xMultHundredths) ||
+                !readPod(in, ji.counter) ||
+                !readPod(in, ji.extraSellValue) ||
+                !readPod(in, ji.targetSuitOrRank)) {
+                return false;
+            }
+        }
+        if (version >= 3u) {
+            uint8_t ed = 0;
+            if (!readPod(in, ed)) return false;
+            ji.edition = static_cast<Edition>(ed <= static_cast<uint8_t>(Edition::Negative) ? ed : 0);
+        }
+        snap.jokers.push_back(ji);
     }
 
     uint32_t cCount = 0;
@@ -319,7 +394,62 @@ bool SaveManager::loadRun(GameState& outGame) const {
         offer.consumableId = static_cast<ConsumableId>(cid < static_cast<uint8_t>(ConsumableId::Count) ? cid : 0);
         offer.price = price;
         offer.sold = (sold != 0);
+        if (version >= 3u) {
+            uint8_t ed = 0;
+            if (!readPod(in, ed)) return false;
+            offer.edition = static_cast<Edition>(ed <= static_cast<uint8_t>(Edition::Negative) ? ed : 0);
+        }
         snap.shopOffers.push_back(offer);
+    }
+
+    if (version >= 2u) {
+        uint8_t extinct = 0;
+        int32_t tarots = 0, skips = 0, discRound = 0;
+        uint32_t planetsMask = 0;
+        uint16_t handsRoundMask = 0;
+        if (!readPod(in, extinct) || !readPod(in, tarots) || !readPod(in, skips) ||
+            !readPod(in, discRound) || !readPod(in, planetsMask) || !readPod(in, handsRoundMask)) {
+            return false;
+        }
+        snap.grosMichelExtinct = (extinct != 0);
+        snap.tarotsUsedThisRun = tarots;
+        snap.blindsSkippedThisRun = skips;
+        snap.discardsUsedThisRound = discRound;
+        snap.uniquePlanetsUsedMask = planetsMask;
+        snap.handsPlayedThisRoundMask = handsRoundMask;
+    }
+
+    if (version >= 4u) {
+        uint8_t hasLast = 0, lastCid = 0;
+        if (!readPod(in, hasLast) || !readPod(in, lastCid)) return false;
+        snap.hasLastUsedConsumable = (hasLast != 0);
+        snap.lastUsedConsumable = static_cast<ConsumableId>(
+            lastCid < static_cast<uint8_t>(ConsumableId::Count) ? lastCid : 0);
+    }
+
+    if (version >= 5u) {
+        uint8_t curBoss = 0, mouthHand = 0, vLeaf = 0;
+        uint32_t bossMask = 0, pCount = 0;
+        int32_t disJoker = -1, forcedCard = -1;
+        if (!readPod(in, curBoss) || !readPod(in, bossMask) || !readPod(in, mouthHand) ||
+            !readPod(in, disJoker) || !readPod(in, forcedCard) || !readPod(in, vLeaf) ||
+            !readPod(in, pCount) || pCount > 512) {
+            return false;
+        }
+        snap.currentAnteBoss = static_cast<BossEffect>(
+            curBoss < static_cast<uint8_t>(BossEffect::Count) ? curBoss : 1);
+        snap.usedBossMask = bossMask;
+        snap.mouthLockedHand = static_cast<HandType>(
+            mouthHand < static_cast<uint8_t>(HandType::Count) ? mouthHand : 0);
+        snap.disabledJokerIndex = disJoker;
+        snap.forcedSelectedCardId = forcedCard;
+        snap.verdantLeafCleared = (vLeaf != 0);
+        snap.playedCardIdsThisAnte.reserve(pCount);
+        for (uint32_t i = 0; i < pCount; ++i) {
+            int32_t cid = 0;
+            if (!readPod(in, cid)) return false;
+            snap.playedCardIdsThisAnte.push_back(cid);
+        }
     }
 
     outGame.restoreFromSnapshot(snap);

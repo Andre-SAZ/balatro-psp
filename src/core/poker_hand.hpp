@@ -59,14 +59,24 @@ struct ScoreBreakdown {
 
 using HandLevelTable = std::array<HandLevel, static_cast<size_t>(HandType::Count)>;
 
+struct HandEvalRules {
+    bool fourFingers = false; // Flushes and Straights can be made with 4 cards
+    bool shortcut = false;    // Straights allow gaps of 1 rank
+    bool smeared = false;     // Hearts/Diamonds same suit; Spades/Clubs same suit
+    bool splash = false;      // Every played card counts in scoring
+};
+
 HandLevelTable createDefaultHandLevels();
 const char* handTypeName(HandType type);
-HandEvaluation evaluateHand(const std::vector<Card>& playedCards);
+HandEvalRules extractHandEvalRules(const std::vector<JokerInstance>& jokers);
+HandEvaluation evaluateHand(const std::vector<Card>& playedCards,
+                            const HandEvalRules& rules = HandEvalRules{});
 
 ScoreBreakdown calculateHandScore(const std::vector<Card>& playedCards,
                                   const HandLevelTable& levels,
                                   const std::vector<JokerInstance>& jokers = {},
                                   int handsLeftAfterPlay = 1,
-                                  int discardsLeft = 0);
+                                  int discardsLeft = 0,
+                                  const JokerScoringContext* jokerCtx = nullptr);
 
 } // namespace balatro

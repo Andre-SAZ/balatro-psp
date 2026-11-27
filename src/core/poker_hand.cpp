@@ -64,7 +64,18 @@ void appendStoneIndices(const std::vector<Card>& cards, std::vector<int>& out) {
 
 } // namespace
 
-HandEvaluation evaluateHand(const std::vector<Card>& playedCards) {
+HandEvalRules extractHandEvalRules(const std::vector<JokerInstance>& jokers) {
+    HandEvalRules rules{};
+    for (const auto& j : jokers) {
+        if (j.id == JokerId::J_FourFingers) rules.fourFingers = true;
+        else if (j.id == JokerId::J_Shortcut) rules.shortcut = true;
+        else if (j.id == JokerId::J_Smeared) rules.smeared = true;
+        else if (j.id == JokerId::J_Splash) rules.splash = true;
+    }
+    return rules;
+}
+
+HandEvaluation evaluateHand(const std::vector<Card>& playedCards, const HandEvalRules& rules) {
     HandEvaluation result{};
     if (playedCards.empty()) {
         return result;
@@ -105,38 +116,92 @@ HandEvaluation evaluateHand(const std::vector<Card>& playedCards) {
         return a.rank > b.rank;
     });
 
+    // Flush detection (supports Four Fingers + Smeared Joker + Wild)
+    const int minFlush = rules.fourFingers ? 4 : 5;
     bool isFlush = false;
-    if (activeIdx.size() >= 5) {
-        for (int s = 0; s < 4; ++s) {
-            int matchCount = 0;
+    std::vector<int> flushIndices;
+    if (static_cast<int>(activeIdx.size()) >= minFlush) {
+        auto matchesSuitBucket = [&](const Card& c, int bucket) -> bool {
+            if (c.enhancement == Enhancement::Wild) return true;
+            if (rules.smeared) {
+                const bool isRed = (c.suit == Suit::Hearts || c.suit == Suit::Diamonds);
+                return (bucket == 0) ? isRed : !isRed;
+            }
+            return static_cast<int>(c.suit) == bucket;
+        };
+        const int numBuckets = rules.smeared ? 2 : 4;
+        for (int b = 0; b < numBuckets; ++b) {
+            std::vector<int> matched;
             for (int idx : activeIdx) {
-                if (playedCards[idx].enhancement == Enhancement::Wild ||
-                    static_cast<int>(playedCards[idx].suit) == s) {
-                    ++matchCount;
+                if (matchesSuitBucket(playedCards[idx], b)) {
+                    matched.push_back(idx);
                 }
             }
-            if (matchCount >= 5) {
+            if (static_cast<int>(matched.size()) >= minFlush) {
                 isFlush = true;
-                break;
+                if (matched.size() > flushIndices.size()) {
+                    flushIndices = std::move(matched);
+                }
             }
         }
     }
 
+    // Straight detection (supports Four Fingers + Shortcut + Ace-low)
+    const int minStraight = rules.fourFingers ? 4 : 5;
+    const int maxGap = rules.shortcut ? 2 : 1;
     bool isStraight = false;
     bool isRoyal = false;
-    if (activeIdx.size() == 5 && groups.size() == 5) {
-        std::array<int, 5> ranks{};
-        for (int i = 0; i < 5; ++i) {
-            ranks[i] = static_cast<int>(playedCards[activeIdx[i]].rank);
-        }
-        std::sort(ranks.begin(), ranks.end());
-
-        if (ranks[4] - ranks[0] == 4) {
-            isStraight = true;
-            if (ranks[0] == static_cast<int>(Rank::Ten) && ranks[4] == static_cast<int>(Rank::Ace)) {
-                isRoyal = true;
+    std::vector<int> straightIndices;
+    if (static_cast<int>(groups.size()) >= minStraight) {
+        // Build unique sorted rank values (with optional Ace-low = -1)
+        auto tryStraight = [&](bool aceLow) -> bool {
+            struct ValEntry { int val; int origRank; };
+            std::vector<ValEntry> vals;
+            vals.reserve(groups.size());
+            for (const auto& g : groups) {
+                int v = (aceLow && g.rank == static_cast<int>(Rank::Ace)) ? -1 : g.rank;
+                vals.push_back({v, g.rank});
             }
-        } else if (ranks[0] == 0 && ranks[1] == 1 && ranks[2] == 2 && ranks[3] == 3 && ranks[4] == 12) {
+            std::sort(vals.begin(), vals.end(), [](const ValEntry& a, const ValEntry& b) {
+                return a.val < b.val;
+            });
+
+            // Find longest run where consecutive difference is <= maxGap
+            int bestStart = 0, bestLen = 1;
+            int curStart = 0, curLen = 1;
+            for (int i = 1; i < static_cast<int>(vals.size()); ++i) {
+                if (vals[i].val - vals[i - 1].val <= maxGap) {
+                    ++curLen;
+                    if (curLen >= bestLen) {
+                        bestLen = curLen;
+                        bestStart = curStart;
+                    }
+                } else {
+                    curStart = i;
+                    curLen = 1;
+                }
+            }
+            if (bestLen >= minStraight) {
+                straightIndices.clear();
+                for (int i = bestStart; i < bestStart + bestLen; ++i) {
+                    for (int idx : byRank[vals[i].origRank]) {
+                        straightIndices.push_back(idx);
+                    }
+                }
+                std::sort(straightIndices.begin(), straightIndices.end());
+                if (!aceLow && !rules.shortcut && bestLen == 5 &&
+                    vals[bestStart].origRank == static_cast<int>(Rank::Ten) &&
+                    vals[bestStart + bestLen - 1].origRank == static_cast<int>(Rank::Ace)) {
+                    isRoyal = true;
+                }
+                return true;
+            }
+            return false;
+        };
+
+        if (tryStraight(false)) {
+            isStraight = true;
+        } else if (tryStraight(true)) {
             isStraight = true;
         }
     }
@@ -155,7 +220,15 @@ HandEvaluation evaluateHand(const std::vector<Card>& playedCards) {
         result.scoringIndices = activeIdx;
     } else if (isStraight && isFlush) {
         result.type = isRoyal ? HandType::RoyalFlush : HandType::StraightFlush;
-        result.scoringIndices = activeIdx;
+        // Union of straightIndices and flushIndices
+        result.scoringIndices = straightIndices;
+        for (int idx : flushIndices) {
+            if (std::find(result.scoringIndices.begin(), result.scoringIndices.end(), idx) ==
+                result.scoringIndices.end()) {
+                result.scoringIndices.push_back(idx);
+            }
+        }
+        std::sort(result.scoringIndices.begin(), result.scoringIndices.end());
     } else if (topCount == 4) {
         result.type = HandType::FourOfAKind;
         result.scoringIndices = byRank[groups[0].rank];
@@ -164,10 +237,10 @@ HandEvaluation evaluateHand(const std::vector<Card>& playedCards) {
         result.scoringIndices = activeIdx;
     } else if (isFlush) {
         result.type = HandType::Flush;
-        result.scoringIndices = activeIdx;
+        result.scoringIndices = flushIndices;
     } else if (isStraight) {
         result.type = HandType::Straight;
-        result.scoringIndices = activeIdx;
+        result.scoringIndices = straightIndices;
     } else if (topCount == 3) {
         result.type = HandType::ThreeOfAKind;
         result.scoringIndices = byRank[groups[0].rank];
@@ -185,7 +258,15 @@ HandEvaluation evaluateHand(const std::vector<Card>& playedCards) {
     }
 
     result.displayName = handTypeName(result.type);
-    appendStoneIndices(playedCards, result.scoringIndices);
+    if (rules.splash) {
+        result.scoringIndices.clear();
+        result.scoringIndices.reserve(playedCards.size());
+        for (int i = 0; i < static_cast<int>(playedCards.size()); ++i) {
+            result.scoringIndices.push_back(i);
+        }
+    } else {
+        appendStoneIndices(playedCards, result.scoringIndices);
+    }
     return result;
 }
 
@@ -193,9 +274,11 @@ ScoreBreakdown calculateHandScore(const std::vector<Card>& playedCards,
                                   const HandLevelTable& levels,
                                   const std::vector<JokerInstance>& jokers,
                                   int handsLeftAfterPlay,
-                                  int discardsLeft) {
+                                  int discardsLeft,
+                                  const JokerScoringContext* jokerCtx) {
     ScoreBreakdown sb{};
-    sb.eval = evaluateHand(playedCards);
+    const HandEvalRules rules = extractHandEvalRules(jokers);
+    sb.eval = evaluateHand(playedCards, rules);
     if (sb.eval.type == HandType::None) {
         return sb;
     }
@@ -206,43 +289,131 @@ ScoreBreakdown calculateHandScore(const std::vector<Card>& playedCards,
     sb.handLevel = hl.level;
     sb.baseChips = hl.chips();
     sb.baseMult = hl.mult();
+    if (jokerCtx && jokerCtx->halveBaseChipsMult) {
+        sb.baseChips = std::max<int64_t>(1, (sb.baseChips + 1) / 2);
+        sb.baseMult = std::max<int64_t>(1, (sb.baseMult + 1) / 2);
+    }
 
     int64_t chips = sb.baseChips;
     int64_t mult = sb.baseMult;
 
-    // 1. Score each card left-to-right + per-card Joker hooks
+    // 1. Score each card left-to-right + retriggers + per-card Joker hooks
+    bool hasPareidolia = false;
+    for (const auto& j : jokers) {
+        if (j.id == JokerId::J_Pareidolia) {
+            hasPareidolia = true;
+            break;
+        }
+    }
+
+    int firstFaceIdx = -1;
     for (int idx : sb.eval.scoringIndices) {
+        const Card& c = playedCards[idx];
+        if (!c.debuffed && c.enhancement != Enhancement::Stone &&
+            (hasPareidolia || c.isFaceCard())) {
+            firstFaceIdx = idx;
+            break;
+        }
+    }
+
+    for (size_t pos = 0; pos < sb.eval.scoringIndices.size(); ++pos) {
+        const int idx = sb.eval.scoringIndices[pos];
         const Card& c = playedCards[idx];
         if (c.debuffed) {
             continue;
         }
-        chips += c.baseChips() + c.bonusChips;
+        const bool isFirstScoring = (pos == 0);
+        const bool isFirstFace = (idx == firstFaceIdx);
+        const int triggers = 1 +
+            (jokers.empty() ? 0 : countPlayedCardRetriggers(jokers, c, isFirstScoring, handsLeftAfterPlay)) +
+            (c.seal == Seal::Red ? 1 : 0);
 
-        if (c.enhancement == Enhancement::Bonus) {
-            chips += 30;
-        } else if (c.enhancement == Enhancement::Mult) {
-            mult += 4;
-        } else if (c.enhancement == Enhancement::Glass) {
-            mult *= 2;
-        }
+        for (int t = 0; t < triggers; ++t) {
+            chips += c.baseChips() + c.bonusChips;
 
-        if (c.edition == Edition::Foil) {
-            chips += 50;
-        } else if (c.edition == Edition::Holographic) {
-            mult += 10;
-        } else if (c.edition == Edition::Polychrome) {
-            mult = (mult * 3) / 2;
-        }
+            if (c.enhancement == Enhancement::Bonus) {
+                chips += 30;
+            } else if (c.enhancement == Enhancement::Mult) {
+                mult += 4;
+            } else if (c.enhancement == Enhancement::Glass) {
+                mult *= 2;
+            } else if (c.enhancement == Enhancement::Lucky && jokerCtx && jokerCtx->rng) {
+                bool luckyHit = false;
+                std::uniform_int_distribution<int> multRoll(1, 5);
+                if (multRoll(*jokerCtx->rng) <= jokerCtx->probMult) {
+                    mult += 20;
+                    luckyHit = true;
+                }
+                std::uniform_int_distribution<int> moneyRoll(1, 15);
+                if (moneyRoll(*jokerCtx->rng) <= jokerCtx->probMult) {
+                    if (jokerCtx->outMoneyEarned) *jokerCtx->outMoneyEarned += 20;
+                    luckyHit = true;
+                }
+                if (luckyHit && jokerCtx->outLuckyTriggers) {
+                    ++(*jokerCtx->outLuckyTriggers);
+                }
+            }
 
-        if (!jokers.empty()) {
-            applyJokerCardHooks(jokers, c, idx, chips, mult, sb.jokerEvents);
+            if (c.seal == Seal::Gold && jokerCtx && jokerCtx->outMoneyEarned) {
+                *jokerCtx->outMoneyEarned += 3;
+            }
+
+            if (c.edition == Edition::Foil) {
+                chips += 50;
+            } else if (c.edition == Edition::Holographic) {
+                mult += 10;
+            } else if (c.edition == Edition::Polychrome) {
+                mult = (mult * 3) / 2;
+            }
+
+            if (!jokers.empty()) {
+                applyJokerCardHooks(jokers, c, idx, chips, mult, sb.jokerEvents, isFirstFace, jokerCtx);
+            }
         }
     }
 
-    // 2. End-of-hand Joker hooks in strict left-to-right order
+    // 2. Held-in-hand abilities (Steel, Baron, Shoot the Moon, Raised Fist) + Mime & Red Seal retriggers
+    if (jokerCtx && jokerCtx->heldCards && !jokerCtx->heldCards->empty()) {
+        const auto& held = *jokerCtx->heldCards;
+        // Find lowest-ranked non-Stone card held in hand (rightmost on tie, matching Balatro)
+        int lowestIdx = -1;
+        int lowestRank = 999;
+        for (int i = 0; i < static_cast<int>(held.size()); ++i) {
+            if (held[i].enhancement == Enhancement::Stone) continue;
+            const int r = static_cast<int>(held[i].rank);
+            if (r <= lowestRank) {
+                lowestRank = r;
+                lowestIdx = i;
+            }
+        }
+
+        const int baseHeldTriggers = 1 + (jokers.empty() ? 0 : countHeldCardRetriggers(jokers));
+        for (int i = 0; i < static_cast<int>(held.size()); ++i) {
+            const Card& hc = held[i];
+            if (hc.debuffed) continue;
+            const int heldTriggers = baseHeldTriggers + (hc.seal == Seal::Red ? 1 : 0);
+            for (int t = 0; t < heldTriggers; ++t) {
+                if (hc.enhancement == Enhancement::Steel) {
+                    mult = std::max<int64_t>(1, (mult * 3) / 2);
+                }
+                if (!jokers.empty()) {
+                    applyJokerHeldCardHooks(jokers, hc, i, (i == lowestIdx), chips, mult, sb.jokerEvents);
+                }
+            }
+        }
+    }
+
+    // 3. End-of-hand Joker hooks & Joker Editions in strict left-to-right order
     if (!jokers.empty()) {
         applyJokerHandHooks(jokers, sb.eval, static_cast<int>(playedCards.size()),
-                            handsLeftAfterPlay, discardsLeft, chips, mult, sb.jokerEvents);
+                            handsLeftAfterPlay, discardsLeft, chips, mult, sb.jokerEvents, jokerCtx);
+    }
+
+    // Plasma Deck: balance Chips and Mult to their average before multiplying
+    if (jokerCtx && jokerCtx->balanceChipsMult) {
+        const int64_t avg = (chips + mult) / 2;
+        chips = avg;
+        mult = avg;
     }
 
     sb.finalChips = chips;

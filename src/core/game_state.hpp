@@ -29,6 +29,17 @@ enum class DeckType : uint8_t {
     Blue,
     Yellow,
     Green,
+    Black,
+    Magic,
+    Nebula,
+    Ghost,
+    Abandoned,
+    Checkered,
+    Zodiac,
+    Painted,
+    Anaglyph,
+    Plasma,
+    Erratic,
     Count
 };
 
@@ -55,6 +66,7 @@ struct ShopOffer {
 
     Type type = Type::Joker;
     JokerId jokerId = JokerId::Joker;
+    Edition edition = Edition::Base;
     ConsumableId consumableId = ConsumableId::Pluto;
     int price = 0;
     bool sold = false;
@@ -72,6 +84,7 @@ public:
 
     void startNewRun(uint32_t seed, DeckType deck = DeckType::Red, bool goToBlindSelect = false);
     void startBlind(int ante, BlindType type);
+    void startBlind(int ante, BlindType type, BossEffect forcedBoss);
     void openBlindSelectForNext();
     void startSelectedBlind();
     bool skipCurrentBlind();
@@ -105,8 +118,14 @@ public:
     bool sellConsumable(int consIdx);
     bool useConsumable(int consIdx);
 
-    bool addJoker(JokerId id);
+    bool addJoker(JokerId id, Edition edition = Edition::Base);
     bool addConsumable(ConsumableId id);
+    int maxJokerSlots() const;
+    int maxConsumableSlots() const;
+    void addCardToDeck(Card card, bool alsoAddToDrawPile = false);
+    bool destroyCardFromDeck(int cardId);
+    void notifyBoosterPackSkipped();
+    void notifyLuckyCardTriggered();
 
     struct Snapshot {
         GamePhase phase = GamePhase::BlindSelect;
@@ -132,6 +151,25 @@ public:
         std::vector<JokerInstance> jokers;
         std::vector<ConsumableId> consumables;
         std::vector<ShopOffer> shopOffers;
+
+        // Run-level tracking for scaling/extinction Jokers & The Fool
+        bool grosMichelExtinct = false;
+        int tarotsUsedThisRun = 0;
+        int blindsSkippedThisRun = 0;
+        int discardsUsedThisRound = 0;
+        uint32_t uniquePlanetsUsedMask = 0;
+        uint16_t handsPlayedThisRoundMask = 0;
+        bool hasLastUsedConsumable = false;
+        ConsumableId lastUsedConsumable = ConsumableId::Pluto;
+
+        // Boss Blind progression & per-round state
+        BossEffect currentAnteBoss = BossEffect::TheHook;
+        uint32_t usedBossMask = 0;
+        HandType mouthLockedHand = HandType::None;
+        int disabledJokerIndex = -1;
+        int forcedSelectedCardId = -1;
+        bool verdantLeafCleared = false;
+        std::vector<int> playedCardIdsThisAnte;
     };
 
     void restoreFromSnapshot(const Snapshot& snap);
@@ -149,7 +187,9 @@ public:
     const std::vector<JokerInstance>& jokers() const { return jokers_; }
     const std::vector<ConsumableId>& consumables() const { return consumables_; }
     const std::vector<ShopOffer>& shopOffers() const { return shopOffers_; }
-    int rerollCost() const { return rerollCost_; }
+    int rerollCost() const { return freeRerollsLeft_ > 0 ? 0 : rerollCost_; }
+    int freeRerollsLeft() const { return freeRerollsLeft_; }
+    int minAllowedMoney() const;
     const std::string& lastMessage() const { return lastMessage_; }
 
     GamePhase phase() const { return phase_; }
@@ -166,12 +206,46 @@ public:
     int money() const { return money_; }
     int lastRoundPayout() const { return lastPayout_; }
     int roundNumber() const { return roundNumber_; }
+    bool grosMichelExtinct() const { return grosMichelExtinct_; }
+    int tarotsUsedThisRun() const { return tarotsUsedThisRun_; }
+    int blindsSkippedThisRun() const { return blindsSkippedThisRun_; }
+    int discardsUsedThisRound() const { return discardsUsedThisRound_; }
+    uint32_t uniquePlanetsUsedMask() const { return uniquePlanetsUsedMask_; }
+    uint16_t handsPlayedThisRoundMask() const { return handsPlayedThisRoundMask_; }
+    bool hasLastUsedConsumable() const { return hasLastUsedConsumable_; }
+    ConsumableId lastUsedConsumable() const { return lastUsedConsumable_; }
+    BossEffect currentAnteBoss() const { return currentAnteBoss_; }
+    uint32_t usedBossMask() const { return usedBossMask_; }
+    HandType mouthLockedHand() const { return mouthLockedHand_; }
+    int disabledJokerIndex() const { return disabledJokerIndex_; }
+    int forcedSelectedCardId() const { return forcedSelectedCardId_; }
+    bool verdantLeafCleared() const { return verdantLeafCleared_; }
+    const std::vector<int>& playedCardIdsThisAnte() const { return playedCardIdsThisAnte_; }
 
 private:
     void buildStandardDeck();
     void drawUpToHandSize();
+    void drawFixedCards(int count);
     void populateShopOffers();
+    void rollBossForCurrentAnte();
+    void disableCurrentBossBlind(const char* reason);
+    void refreshCeruleanBellSelection();
+    void rollCrimsonHeartDisabledJoker();
+    bool isCardPlayedThisAnte(int cardId) const;
+    void triggerPerkeoOnLeaveShop();
     bool ownsJoker(JokerId id) const;
+    int countOwnedJokers(JokerId id) const;
+    bool isPlanetUnlocked(ConsumableId id) const;
+    ConsumableId rollRandomPlanet();
+    ConsumableId rollRandomTarot();
+    JokerScoringContext buildJokerScoringContext(HandType playedType,
+                                                 bool isPreview,
+                                                 const std::vector<Card>* heldCards) const;
+    void applyPreScoringJokerScaling(const HandEvaluation& eval);
+    void applyPostScoringJokerUpdates(HandType playedType);
+    void applyEndOfRoundJokerUpdates();
+    void notifyPlanetUsed(ConsumableId planetId);
+    void notifyCardSold(int excludeJokerIdx = -1);
 
     std::mt19937 rng_;
     std::vector<Card> fullDeck_;
@@ -205,6 +279,26 @@ private:
     int money_ = 4;
     int lastPayout_ = 0;
     int rerollCost_ = 5;
+    int freeRerollsLeft_ = 0;
+    int handsPlayedThisRoundCount_ = 0;
+    int nextCardId_ = 53;
+
+    bool grosMichelExtinct_ = false;
+    int tarotsUsedThisRun_ = 0;
+    int blindsSkippedThisRun_ = 0;
+    int discardsUsedThisRound_ = 0;
+    uint32_t uniquePlanetsUsedMask_ = 0;
+    uint16_t handsPlayedThisRoundMask_ = 0;
+    bool hasLastUsedConsumable_ = false;
+    ConsumableId lastUsedConsumable_ = ConsumableId::Pluto;
+
+    BossEffect currentAnteBoss_ = BossEffect::TheHook;
+    uint32_t usedBossMask_ = 0;
+    HandType mouthLockedHand_ = HandType::None;
+    int disabledJokerIndex_ = -1;
+    int forcedSelectedCardId_ = -1;
+    bool verdantLeafCleared_ = false;
+    std::vector<int> playedCardIdsThisAnte_;
 };
 
 } // namespace balatro
