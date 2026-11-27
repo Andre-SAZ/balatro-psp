@@ -22,6 +22,7 @@ struct ProfileData {
     uint8_t speedLevel = 0;    // 0=1x, 1=2x, 2=4x
     uint8_t musicVolume = 40;  // 0..100
     uint8_t sfxVolume = 70;    // 0..100
+    uint32_t completedChallengesMask = 0; // bit (int(ChallengeId) - 1) set when beaten
 
     int discoveredJokerCount() const {
         int c = 0;
@@ -105,8 +106,28 @@ struct ProfileData {
         return unlockAll || distinctDecksWon() >= 5;
     }
 
-    void recordWin(DeckType deck, StakeId stake) {
+    bool isChallengeCompleted(ChallengeId challenge) const {
+        const int idx = static_cast<int>(challenge) - 1;
+        if (idx < 0 || idx >= 31) return false;
+        return (completedChallengesMask & (1u << idx)) != 0;
+    }
+
+    int completedChallengeCount() const {
+        int c = 0;
+        for (int i = 0; i < static_cast<int>(ChallengeId::Count) - 1; ++i) {
+            if (completedChallengesMask & (1u << i)) ++c;
+        }
+        return c;
+    }
+
+    void recordWin(DeckType deck, StakeId stake, ChallengeId challenge = ChallengeId::None) {
         ++totalWins;
+        if (challenge != ChallengeId::None) {
+            const int cidx = static_cast<int>(challenge) - 1;
+            if (cidx >= 0 && cidx < 31) {
+                completedChallengesMask |= (1u << cidx);
+            }
+        }
         const std::size_t d = static_cast<std::size_t>(deck);
         if (d < deckWins.size()) {
             ++deckWins[d];

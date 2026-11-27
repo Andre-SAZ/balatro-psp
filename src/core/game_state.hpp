@@ -79,16 +79,26 @@ const StakeDef& getStakeDef(StakeId stake);
 
 enum class ChallengeId : uint8_t {
     None = 0,
-    TheOmelette,       // Start with 5 Eggs, no Blind rewards or interest
-    FifteenMinuteCity, // Start with Eternal Ride the Bus + Shortcut
-    RichGetRicher,     // Start with $100 + Seed Money + Money Tree + Eternal Bull
-    OnAKnifeEdge,      // Start with Eternal Ceremonial Dagger, Green Stake scaling
-    XRayVision,        // 1 in 4 cards drawn face down
-    MadWorld,          // Start with Eternal Madness + Pareidolia + Business Card
-    LuxuryTax,         // Hand size -1 per $5 held (starts at 10 hand size)
-    NonPerishable,     // All Jokers are Eternal, start with $10
-    Fragile,           // Entire 52-card deck is Glass cards
-    Jokerless,         // 0 Joker slots, no Jokers in Shop
+    TheOmelette,       // 1. Start with 5 Eggs, no Blind rewards or interest
+    FifteenMinuteCity, // 2. Start with Eternal Ride the Bus + Shortcut
+    RichGetRicher,     // 3. Start with $100 + Seed Money + Money Tree + Eternal Bull
+    OnAKnifeEdge,      // 4. Start with Eternal Ceremonial Dagger, Green Stake scaling
+    XRayVision,        // 5. 1 in 4 cards drawn face down
+    MadWorld,          // 6. Start with Eternal Madness + Pareidolia + Business Card
+    LuxuryTax,         // 7. Hand size -1 per $5 held (starts at 10 hand size)
+    NonPerishable,     // 8. All Jokers are Eternal, start with $10
+    Medusa,            // 9. All face cards start as Stone; Eternal Marble Joker
+    DoubleOrNothing,   // 10. All cards have Red Seals, but become debuffed after play
+    Typecast,          // 11. After Ante 4 Boss, all Jokers become Eternal & 0 Joker slots
+    Inflation,         // 12. Permanently +$1 to all Shop prices on every purchase; Credit Card
+    BramPoker,         // 13. Eternal Vampire, Magic Trick + Illusion, Empress + Emperor, no Shop Jokers
+    Fragile,           // 14. Entire 52-card deck is Glass cards
+    Monolith,          // 15. Start with Eternal Marble Joker + Eternal Obelisk
+    BlastOff,          // 16. 2 Hands, 2 Discards, 4 Joker slots, Eternal Constellation + Rocket + Planet Vouchers
+    FiveCardDraw,      // 17. 5 Hand Size, 6 Discards, 7 Joker slots, Card Sharp + Joker
+    GoldenNeedle,      // 18. 1 Hand, 6 Discards, $11, Credit Card, Discards cost $1 each
+    Cruelty,           // 19. Small & Big Blinds give no reward money; 3 Joker slots
+    Jokerless,         // 20. 0 Joker slots, no Jokers in Shop
     Count
 };
 
@@ -453,6 +463,7 @@ private:
 
     StakeId stake_ = StakeId::White;
     ChallengeId challenge_ = ChallengeId::None;
+    int inflationExtraCost_ = 0;
     uint32_t seed_ = 0;
     std::string seedText_ = "BALATRO1";
     bool endlessMode_ = false;

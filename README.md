@@ -4,15 +4,17 @@ Native **C++17 + SDL2** reimplementation of **Balatro** for the **Sony PSP** (`4
 
 ## Download & Installation
 Grab the latest ready-to-play release from **[GitHub Releases](https://github.com/Andre-SAZ/balatro-psp/releases/latest)**:
-1. Download `Balatro-PSP-v0.9-beta.zip`.
+1. Download `Balatro-PSP-v1.0.zip`.
 2. Extract the `BALATRO_PSP/` folder directly into `ms0:/PSP/GAME/` on your PSP Memory Stick (or open `BALATRO_PSP/EBOOT.PBP` in **PPSSPP**).
 3. Launch **Balatro PSP** from the XMB and play!
+
+> **RetroAchievements developers**: `v1.0` exposes a fixed 128-byte static RAM mirror (`g_balatroRAState` at `0x08E29D60` / RA `0x00E29D60`, signature `"BLRA"`). See [`docs/retroachievements_ram.md`](docs/retroachievements_ram.md) for the complete byte-by-byte map.
 
 ## Features
 - **Full Poker Engine (`src/core/`)**: All 13 poker hands (`High Card` through `Flush Five`, including Ace-low straights and Royal Flush), authentic Chips × Mult calculation, hand leveling, and Ante 1–8+ Blind scaling.
 - **All 150 Jokers**: Complete catalog with unique authentic logic for every Joker (no generic fallback), left-to-right scoring hooks (including `Blueprint` and `Brainstorm`), per-Joker runtime state & scaling, held-in-hand & retrigger hooks, Joker Editions (`Foil`, `Holographic`, `Polychrome`, `Negative`), Stake stickers (*Eternal*, *Perishable*, *Rental*), and in-tray reordering (`L`/`R`).
 - **Consumables, Vouchers & Booster Packs**: All 12 Planet cards (9 standard + 3 secret), all 22 Tarot cards, all 18 Spectral cards, 24 persistent Tier 1 & Tier 2 Vouchers, and 15 openable Booster Packs (*Arcana*, *Celestial*, *Standard*, *Buffoon*, *Spectral*) with authentic weighted Shop/Pack rarity probabilities (`70% Common / 25% Uncommon / 5% Rare`, Legendary exclusive to *The Soul*).
-- **All 15 Decks, 8 Stakes & 10 Challenges**: Playable Decks (`Red` through `Erratic`), cumulative Stakes (`White` through `Gold` with real `chips.png` & `stickers.png`), and 10 iconic Challenges (*The Omelette*, *15 Minute City*, *Rich get Richer*, *On a Knife's Edge*, *X-Ray Vision*, *Mad World*, *Luxury Tax*, *Non-Perishable*, *Fragile*, *Jokerless*).
+- **All 15 Decks, 8 Stakes & 20 Challenges**: Playable Decks (`Red` through `Erratic`), cumulative Stakes (`White` through `Gold` with real `chips.png` & `stickers.png`), and all 20 authentic Challenges (*The Omelette* through *Jokerless*).
 - **All 28 Boss Blinds & 20 Skip Tags**: All 23 standard Boss Blinds and 5 Ante 8 Finisher Blinds with non-repeating randomized selection per run, plus 20 authentic Skip Tags with `tags.png` icons in Blind Select.
 - **PSP Polish & Animations**: Pixel-art PlayStation button icons across every screen (`buttons.png`), word-wrapped readable descriptions, animated Booster Pack burst & card fan-out, Tarot/Planet/Spectral use animations, discard fly-off, staggered post-scoring card dealing, particle bursts, micro screen-shake, floating money popups, `ICON0.PNG`/`PIC1.PNG` XMB cover art, PSP Home-button auto-save callback, and 333 MHz CPU clock.
 - **Audio & Dual Save System**: Streaming OGG music + SFX (`SDL2_mixer`) with independent Music/SFX volume controls and `SELECT` mute toggle, plus atomic persistent roguelite profile (`save/profile.sav`) and auto-saved mid-run state (`save/run.sav`).

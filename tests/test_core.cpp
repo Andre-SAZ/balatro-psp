@@ -4,6 +4,7 @@
 #include "../src/core/game_state.hpp"
 #include "../src/core/joker.hpp"
 #include "../src/core/poker_hand.hpp"
+#include "../src/core/ra_state.hpp"
 #include "../src/core/save_manager.hpp"
 
 #include <cassert>
@@ -255,6 +256,69 @@ int main() {
         assert(!sm.hasRunSave());
     }
 
-    std::cout << "ALL CORE + JOKER + CONSUMABLE + SHOP + SAVE TESTS PASSED!" << std::endl;
+    // 7. All 20 Challenges + RetroAchievements static RAM block test
+    {
+        assert(static_cast<int>(ChallengeId::Count) == 21); // None + 20 Challenges
+        for (int c = 1; c < static_cast<int>(ChallengeId::Count); ++c) {
+            GameState cg;
+            const auto ch = static_cast<ChallengeId>(c);
+            cg.startNewRun(777u + static_cast<uint32_t>(c), DeckType::Red, false, StakeId::White, ch);
+            assert(cg.challenge() == ch);
+            assert(getChallengeDef(ch).name[0] != '\0');
+        }
+        // Verify specific new challenge mechanics
+        {
+            GameState medusa;
+            medusa.startNewRun(101u, DeckType::Red, false, StakeId::White, ChallengeId::Medusa);
+            int stoneCount = 0;
+            for (const Card& c : medusa.fullDeck()) if (c.enhancement == Enhancement::Stone) ++stoneCount;
+            assert(stoneCount == 13); // 12 face cards (4*3) + 1 added by Marble Joker on Blind 1 start
+            assert(medusa.jokers().size() == 1 && medusa.jokers()[0].id == JokerId::J_Marble && medusa.jokers()[0].eternal);
+        }
+        {
+            GameState gn;
+            gn.startNewRun(202u, DeckType::Red, false, StakeId::White, ChallengeId::GoldenNeedle);
+            assert(gn.handsLeft() == 1 && gn.discardsLeft() == 6 && gn.money() == 11);
+            assert(gn.toggleSelectCard(0));
+            assert(gn.discardSelectedHand());
+            assert(gn.money() == 10);
+        }
+        {
+            GameState cruelty;
+            cruelty.startNewRun(303u, DeckType::Red, false, StakeId::White, ChallengeId::Cruelty);
+            assert(cruelty.maxJokerSlots() == 3);
+            assert(cruelty.blindInfo().rewardMoney == 0);
+        }
+        {
+            GameState fiveCard;
+            fiveCard.startNewRun(404u, DeckType::Red, false, StakeId::White, ChallengeId::FiveCardDraw);
+            assert(fiveCard.maxJokerSlots() == 7);
+            assert(fiveCard.hand().size() == 5);
+        }
+        // RAState mirror test
+        {
+            GameState rg;
+            rg.startNewRun(555u, DeckType::Blue, false, StakeId::Gold, ChallengeId::Inflation);
+            ProfileData rp;
+            rp.recordWin(DeckType::Blue, StakeId::Gold, ChallengeId::Inflation);
+            assert(rp.isChallengeCompleted(ChallengeId::Inflation));
+            assert(rp.completedChallengeCount() == 1);
+
+            volatile RAState ra{};
+            syncRAState(ra, rg, rp, false, 1, 42);
+            assert(ra.magic == 0x41524C42u);
+            assert(ra.endMagic == 0x444E4542u);
+            assert(ra.version == 1u);
+            assert(ra.frameCounter == 42u);
+            assert(ra.deckId == static_cast<uint8_t>(DeckType::Blue));
+            assert(ra.stakeId == static_cast<uint8_t>(StakeId::Gold));
+            assert(ra.challengeId == static_cast<uint8_t>(ChallengeId::Inflation));
+            assert(ra.profileTotalWins == 1u);
+            assert(ra.profileCompletedChallengesMask == rp.completedChallengesMask);
+            assert(ra.victoryCountThisSession == 1u);
+        }
+    }
+
+    std::cout << "ALL CORE + JOKER + CONSUMABLE + SHOP + SAVE + 20 CHALLENGES + RA TESTS PASSED!" << std::endl;
     return 0;
 }

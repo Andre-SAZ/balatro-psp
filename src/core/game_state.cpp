@@ -53,7 +53,17 @@ constexpr std::array<ChallengeDef, static_cast<size_t>(ChallengeId::Count)> kCha
     {ChallengeId::MadWorld,          "Mad World",         "Start with Eternal Madness, Pareidolia & Business Card"},
     {ChallengeId::LuxuryTax,         "Luxury Tax",        "Start with 10 hand size; -1 hand size per $5 held"},
     {ChallengeId::NonPerishable,     "Non-Perishable",    "All Shop Jokers are Eternal; start with $10"},
+    {ChallengeId::Medusa,            "Medusa",            "All face cards start as Stone; Eternal Marble Joker"},
+    {ChallengeId::DoubleOrNothing,   "Double or Nothing", "All cards have Red Seals, but debuff after being played"},
+    {ChallengeId::Typecast,          "Typecast",          "After Ante 4 Boss, all Jokers become Eternal & 0 slots"},
+    {ChallengeId::Inflation,         "Inflation",         "+$1 to all Shop prices per purchase; start with Credit Card"},
+    {ChallengeId::BramPoker,         "Bram Poker",        "Eternal Vampire, Magic Trick/Illusion, Empress/Emperor; no Shop Jokers"},
     {ChallengeId::Fragile,           "Fragile",           "Entire 52-card deck starts as Glass cards"},
+    {ChallengeId::Monolith,          "Monolith",          "Start with Eternal Marble Joker & Eternal Obelisk"},
+    {ChallengeId::BlastOff,          "Blast Off",         "2 Hands, 2 Discards, 4 Joker slots, Eternal Constellation & Rocket"},
+    {ChallengeId::FiveCardDraw,      "Five-Card Draw",    "5 Hand size, 6 Discards, 7 Joker slots, Card Sharp & Joker"},
+    {ChallengeId::GoldenNeedle,      "Golden Needle",     "1 Hand, 6 Discards, $11, Credit Card; Discards cost $1"},
+    {ChallengeId::Cruelty,           "Cruelty",           "Small & Big Blinds give $0 reward; only 3 Joker slots"},
     {ChallengeId::Jokerless,         "Jokerless",         "0 Joker slots and no Jokers in the Shop"},
 }};
 
@@ -237,6 +247,7 @@ void GameState::startNewRun(uint32_t seed, DeckType deck, bool goToBlindSelect,
     }
 
     // Apply Challenge starting rules
+    inflationExtraCost_ = 0;
     auto addEternal = [&](JokerId jid) {
         JokerInstance ji{jid};
         ji.eternal = true;
@@ -270,8 +281,51 @@ void GameState::startNewRun(uint32_t seed, DeckType deck, bool goToBlindSelect,
         case ChallengeId::NonPerishable:
             money_ = 10;
             break;
+        case ChallengeId::Medusa:
+            for (Card& c : fullDeck_) {
+                if (c.isFaceCard()) c.enhancement = Enhancement::Stone;
+            }
+            addEternal(JokerId::J_Marble);
+            break;
+        case ChallengeId::DoubleOrNothing:
+            for (Card& c : fullDeck_) c.seal = Seal::Red;
+            break;
+        case ChallengeId::Inflation:
+            jokers_.push_back(JokerInstance{JokerId::J_CreditCard});
+            break;
+        case ChallengeId::BramPoker:
+            addEternal(JokerId::J_Vampire);
+            ownedVouchersMask_ |= (1u << static_cast<uint32_t>(VoucherId::Hone));
+            ownedVouchersMask_ |= (1u << static_cast<uint32_t>(VoucherId::CrystalBall));
+            consumables_.push_back(ConsumableId::TheEmpress);
+            consumables_.push_back(ConsumableId::TheEmperor);
+            break;
         case ChallengeId::Fragile:
             for (Card& c : fullDeck_) c.enhancement = Enhancement::Glass;
+            break;
+        case ChallengeId::Monolith:
+            addEternal(JokerId::J_Marble);
+            addEternal(JokerId::J_Obelisk);
+            break;
+        case ChallengeId::BlastOff:
+            maxHands_ = 2;
+            maxDiscards_ = 2;
+            ownedVouchersMask_ |= (1u << static_cast<uint32_t>(VoucherId::Telescope));
+            ownedVouchersMask_ |= (1u << static_cast<uint32_t>(VoucherId::Observatory));
+            addEternal(JokerId::J_Constellation);
+            addEternal(JokerId::J_Rocket);
+            break;
+        case ChallengeId::FiveCardDraw:
+            handSize_ = 5;
+            maxDiscards_ = 6;
+            jokers_.push_back(JokerInstance{JokerId::J_CardSharp});
+            jokers_.push_back(JokerInstance{JokerId::Joker});
+            break;
+        case ChallengeId::GoldenNeedle:
+            maxHands_ = 1;
+            maxDiscards_ = 6;
+            money_ = 11;
+            jokers_.push_back(JokerInstance{JokerId::J_CreditCard});
             break;
         default:
             break;
@@ -282,7 +336,8 @@ void GameState::startNewRun(uint32_t seed, DeckType deck, bool goToBlindSelect,
         blindType_ = BlindType::Small;
         blindInfo_ = createBlindInfo(ante_, blindType_, static_cast<int>(stake_));
         if (deckType_ == DeckType::Plasma) blindInfo_.targetScore *= 2;
-        if (challenge_ == ChallengeId::TheOmelette || challenge_ == ChallengeId::MadWorld) {
+        if (challenge_ == ChallengeId::TheOmelette || challenge_ == ChallengeId::MadWorld ||
+            (challenge_ == ChallengeId::Cruelty && blindType_ != BlindType::Boss)) {
             blindInfo_.rewardMoney = 0;
         }
         handsLeft_ = maxHands_;
@@ -370,7 +425,8 @@ void GameState::startBlind(int ante, BlindType type, BossEffect forcedBoss) {
     if (deckType_ == DeckType::Plasma) {
         blindInfo_.targetScore *= 2;
     }
-    if (challenge_ == ChallengeId::TheOmelette || challenge_ == ChallengeId::MadWorld) {
+    if (challenge_ == ChallengeId::TheOmelette || challenge_ == ChallengeId::MadWorld ||
+        (challenge_ == ChallengeId::Cruelty && blindType_ != BlindType::Boss)) {
         blindInfo_.rewardMoney = 0;
     }
     discardsUsedThisRound_ = 0;
@@ -531,7 +587,9 @@ void GameState::startBlind(int ante, BlindType type, BossEffect forcedBoss) {
     for (Card& c : drawPile_) {
         c.selected = false;
         c.faceDown = false;
-        c.debuffed = isCardDebuffedByBlind(c, blindInfo_, pareidolia, smeared) ||
+        const bool keepPermanentDebuff = (challenge_ == ChallengeId::DoubleOrNothing && c.debuffed);
+        c.debuffed = keepPermanentDebuff ||
+                     isCardDebuffedByBlind(c, blindInfo_, pareidolia, smeared) ||
                      (blindInfo_.bossEffect == BossEffect::ThePillar && isCardPlayedThisAnte(c.id));
     }
     std::shuffle(drawPile_.begin(), drawPile_.end(), rng_);
@@ -780,13 +838,16 @@ int GameState::ownedVoucherCount() const {
 
 int GameState::applyShopDiscount(int basePrice) const {
     if (basePrice <= 0) return 0;
+    int price = basePrice;
     if (ownsVoucher(VoucherId::Liquidation)) {
-        return std::max(1, basePrice / 2);
+        price = std::max(1, price / 2);
+    } else if (ownsVoucher(VoucherId::ClearanceSale)) {
+        price = std::max(1, (price * 3) / 4);
     }
-    if (ownsVoucher(VoucherId::ClearanceSale)) {
-        return std::max(1, (basePrice * 3) / 4);
+    if (challenge_ == ChallengeId::Inflation) {
+        price += inflationExtraCost_;
     }
-    return basePrice;
+    return price;
 }
 
 int GameState::shopVoucherPrice() const {
@@ -917,8 +978,9 @@ void GameState::populateShopOffers() {
         }
     };
 
+    const bool noShopJokers = (challenge_ == ChallengeId::Jokerless || challenge_ == ChallengeId::BramPoker);
     std::vector<JokerId> usedJokers;
-    if (challenge_ != ChallengeId::Jokerless) {
+    if (!noShopJokers) {
         for (int i = 0; i < 2; ++i) {
             const JokerId jid = rollWeightedShopJoker(usedJokers);
             usedJokers.push_back(jid);
@@ -966,7 +1028,7 @@ void GameState::populateShopOffers() {
     std::uniform_int_distribution<int> coinFlip(0, 2);
     for (int s = 0; s < extraSlots; ++s) {
         const int kind = coinFlip(rng_);
-        if (kind == 0 && challenge_ != ChallengeId::Jokerless) {
+        if (kind == 0 && !noShopJokers) {
             const JokerId jid = rollWeightedShopJoker(usedJokers);
             usedJokers.push_back(jid);
             ShopOffer offer{};
@@ -1753,6 +1815,19 @@ ScoreBreakdown GameState::playSelectedHand() {
         }
     }
 
+    // Double or Nothing: played cards become permanently debuffed
+    if (challenge_ == ChallengeId::DoubleOrNothing) {
+        for (Card& pc : lastPlayed_) {
+            pc.debuffed = true;
+            for (Card& fc : fullDeck_) {
+                if (fc.id == pc.id) {
+                    fc.debuffed = true;
+                    break;
+                }
+            }
+        }
+    }
+
     discardPile_.insert(discardPile_.end(), lastPlayed_.begin(), lastPlayed_.end());
     for (int gid : shatteredGlassIds) {
         destroyCardFromDeck(gid);
@@ -1818,6 +1893,11 @@ ScoreBreakdown GameState::playSelectedHand() {
                     ++it;
                 }
             }
+        }
+        // Typecast: after defeating Ante 4 Boss, all Jokers become Eternal
+        if (challenge_ == ChallengeId::Typecast && ante_ == 4 && blindType_ == BlindType::Boss) {
+            for (auto& j : jokers_) j.eternal = true;
+            lastMessage_ = "Typecast: all Jokers are now Eternal!";
         }
         // Anaglyph Deck: gain a Double Tag after defeating each Boss Blind
         if (deckType_ == DeckType::Anaglyph && blindType_ == BlindType::Boss) {
@@ -1902,6 +1982,9 @@ bool GameState::discardSelectedHand() {
     hand_ = std::move(remaining);
     --discardsLeft_;
     ++discardsUsedThisRound_;
+    if (challenge_ == ChallengeId::GoldenNeedle) {
+        money_ -= 1;
+    }
 
     // Burnt Joker: upgrade level of the first discarded poker hand each round
     if (isFirstDiscard && ownsJoker(JokerId::J_Burnt)) {
@@ -2020,7 +2103,11 @@ void GameState::upgradeHandLevel(HandType type, int delta) {
 
 int GameState::maxJokerSlots() const {
     if (challenge_ == ChallengeId::Jokerless) return 0;
+    if (challenge_ == ChallengeId::Typecast && ante_ >= 5) return 0;
     int slots = kMaxJokers;
+    if (challenge_ == ChallengeId::BlastOff) slots = 4;
+    else if (challenge_ == ChallengeId::FiveCardDraw) slots = 7;
+    else if (challenge_ == ChallengeId::Cruelty) slots = 3;
     if (deckType_ == DeckType::Black) slots += 1;
     else if (deckType_ == DeckType::Painted) slots -= 1;
     if (ownsVoucher(VoucherId::Antimatter)) slots += 1;
@@ -2219,6 +2306,11 @@ bool GameState::buyShopVoucher() {
 
     money_ -= price;
     shopVoucherSold_ = true;
+    if (challenge_ == ChallengeId::Inflation) {
+        ++inflationExtraCost_;
+        for (auto& o : shopOffers_) if (!o.sold && o.price > 0) o.price += 1;
+        for (auto& p : shopPacks_) if (!p.sold && p.price > 0) p.price += 1;
+    }
     ownedVouchersMask_ |= (1u << static_cast<uint32_t>(shopVoucherId_));
 
     switch (shopVoucherId_) {
@@ -2275,6 +2367,11 @@ bool GameState::buyBoosterPack(int packIdx) {
 
     money_ -= pack.price;
     pack.sold = true;
+    if (challenge_ == ChallengeId::Inflation) {
+        ++inflationExtraCost_;
+        for (auto& o : shopOffers_) if (!o.sold && o.price > 0) o.price += 1;
+        for (auto& p : shopPacks_) if (!p.sold && p.price > 0) p.price += 1;
+    }
     openBoosterPack(pack.type);
     return true;
 }
@@ -2476,6 +2573,11 @@ bool GameState::buyShopOffer(int offerIdx) {
         }
         money_ -= offer.price;
         offer.sold = true;
+        if (challenge_ == ChallengeId::Inflation) {
+            ++inflationExtraCost_;
+            for (auto& o : shopOffers_) if (!o.sold && o.price > 0) o.price += 1;
+            for (auto& p : shopPacks_) if (!p.sold && p.price > 0) p.price += 1;
+        }
         JokerInstance ji{offer.jokerId, offer.edition};
         ji.eternal = offer.eternal;
         ji.perishableRounds = offer.perishable ? 5 : -1;
@@ -2503,6 +2605,11 @@ bool GameState::buyShopOffer(int offerIdx) {
         }
         money_ -= offer.price;
         offer.sold = true;
+        if (challenge_ == ChallengeId::Inflation) {
+            ++inflationExtraCost_;
+            for (auto& o : shopOffers_) if (!o.sold && o.price > 0) o.price += 1;
+            for (auto& p : shopPacks_) if (!p.sold && p.price > 0) p.price += 1;
+        }
         consumables_.push_back(offer.consumableId);
         lastMessage_ = std::string("Bought ") + def.name + "!";
         return true;

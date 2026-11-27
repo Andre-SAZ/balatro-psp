@@ -1,4 +1,5 @@
 #include "core/game_state.hpp"
+#include "core/ra_state.hpp"
 #include "core/save_manager.hpp"
 #include "ui/animator.hpp"
 #include "ui/assets.hpp"
@@ -17,6 +18,10 @@
 
 using namespace balatro;
 using namespace balatro::ui;
+
+extern "C" {
+__attribute__((used)) volatile balatro::RAState g_balatroRAState{};
+}
 
 namespace {
 
@@ -176,6 +181,8 @@ int main(int argc, char* argv[]) {
     bool running = true;
     bool playedWinSfx = false;
     bool recordedAnte8Win = false;
+    uint8_t raSessionWins = 0;
+    uint32_t raFrameCounter = 0;
 
     int prevMoney = game.money();
     Uint32 prevTicks = SDL_GetTicks();
@@ -740,7 +747,8 @@ int main(int argc, char* argv[]) {
                                 game.ante() >= 8 && game.blindType() == BlindType::Boss &&
                                 !recordedAnte8Win) {
                                 recordedAnte8Win = true;
-                                lobby.profile.recordWin(game.deckType(), game.stake());
+                                ++raSessionWins;
+                                lobby.profile.recordWin(game.deckType(), game.stake(), game.challenge());
                             }
                             syncProfileAndSaveRun(true);
                             animator.startScoring(game.lastPlayedCards(), sb, scoreBefore, game.roundScore());
@@ -1040,6 +1048,8 @@ int main(int argc, char* argv[]) {
                                           !animator.isScoring());
             animator.update(dt, game.hand(), cursorIdx, allowHandCursor, &audio);
         }
+
+        syncRAState(g_balatroRAState, game, lobby.profile, !lobby.customSeed.empty(), raSessionWins, ++raFrameCounter);
 
         gameRenderer.render(game, animator, focusZone, cursorIdx, lobby);
         SDL_RenderPresent(sdlRenderer);
