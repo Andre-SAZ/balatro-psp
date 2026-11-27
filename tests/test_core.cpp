@@ -387,6 +387,17 @@ int main() {
             assert(cg.addConsumable(ConsumableId::Mercury));
             assert(cg.useConsumable(0));
             assert(cg.jokers()[0].xMultHundredths == 110);
+
+            // Verify Consumable reordering & canUseConsumable
+            assert(cg.addConsumable(ConsumableId::TheEmpress));
+            assert(cg.addConsumable(ConsumableId::Pluto));
+            assert(!cg.canUseConsumable(0)); // TheEmpress needs 1-2 selected cards in hand
+            assert(cg.canUseConsumable(1));  // Pluto (Planet) is always usable
+            assert(cg.moveConsumableRight(0));
+            assert(cg.consumables()[0] == ConsumableId::Pluto);
+            assert(cg.consumables()[1] == ConsumableId::TheEmpress);
+            assert(cg.moveConsumableLeft(1));
+            assert(cg.consumables()[0] == ConsumableId::TheEmpress);
         }
     }
 

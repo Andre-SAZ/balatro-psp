@@ -787,7 +787,7 @@ void GameRenderer::drawCollection(const UIAnimator& anim, const LobbyUIState& lo
 void GameRenderer::drawBlindSelect(const GameState& game, const UIAnimator& anim) {
     drawBackground(anim.time());
     drawSidebar(game, anim);
-    drawJokerAndConsumableTrays(game, anim, FocusZone::Hand, -1);
+    drawJokerAndConsumableTrays(game, anim, FocusZone::Hand, -1, false);
 
     // 3 Blind cards side by side for current Ante
     const BlindType types[3] = {BlindType::Small, BlindType::Big, BlindType::Boss};
@@ -1315,7 +1315,7 @@ void GameRenderer::drawSidebar(const GameState& game, const UIAnimator& anim) {
 }
 
 void GameRenderer::drawJokerAndConsumableTrays(const GameState& game, const UIAnimator& anim,
-                                               FocusZone focusZone, int cursorIdx) {
+                                               FocusZone focusZone, int cursorIdx, bool traySelected) {
     const SDL_Color jBorder = (focusZone == FocusZone::Jokers) ? kColGold : SDL_Color{46, 114, 84, 255};
     drawPanel(128, 8, 234, 58, {16, 56, 40, 210}, jBorder);
     const int jMax = game.maxJokerSlots();
@@ -1332,8 +1332,9 @@ void GameRenderer::drawJokerAndConsumableTrays(const GameState& game, const UIAn
             drawPanel(sx, sy, kCardW, kCardH, {12, 42, 30, 170}, {38, 92, 68, 190});
         }
         if (i < jCount) {
-            const float jp = anim.jokerPop(i);
             const bool focused = (focusZone == FocusZone::Jokers && i == cursorIdx && !anim.isScoring());
+            if (focused && traySelected) continue; // Drawn on top in drawTraySelectionPopup
+            const float jp = anim.jokerPop(i);
             const int hoverBob = focused ? static_cast<int>(3.5f + std::sin(anim.time() * 6.0f) * 1.4f) : 0;
             const int lift = static_cast<int>(jp * 7.0f) + hoverBob;
             const bool disabled = (game.phase() == GamePhase::Playing && game.disabledJokerIndex() == i);
@@ -1361,12 +1362,100 @@ void GameRenderer::drawJokerAndConsumableTrays(const GameState& game, const UIAn
         }
         if (i < cCount) {
             const bool focused = (focusZone == FocusZone::Consumables && i == cursorIdx && !anim.isScoring());
+            if (focused && traySelected) continue; // Drawn on top in drawTraySelectionPopup
             const int hoverBob = focused ? static_cast<int>(3.5f + std::sin(anim.time() * 6.0f) * 1.4f) : 0;
             drawConsumableSprite(game.consumables()[i], sx, sy - hoverBob, focused);
         }
     }
     assets_.drawText("ITEMS " + std::to_string(cCount) + "/" + std::to_string(cMax),
                      420, 57, {150, 206, 176, 255}, FontSize::Tiny, true, false);
+}
+
+void GameRenderer::drawTraySelectionPopup(const GameState& game, const UIAnimator& anim,
+                                          FocusZone focusZone, int cursorIdx, const LobbyUIState& lobby) {
+    if (!lobby.traySelected || anim.isScoring()) return;
+
+    const int bob = static_cast<int>(std::sin(anim.time() * 7.5f) * 1.5f);
+    if (focusZone == FocusZone::Jokers) {
+        const int jMax = game.maxJokerSlots();
+        const int jCount = static_cast<int>(game.jokers().size());
+        if (cursorIdx < 0 || cursorIdx >= jCount) return;
+        const int jSlots = std::max(1, std::max(jMax, jCount));
+        const int jStartX = (jSlots <= 5) ? 136 : 134;
+        const int jStep = (jSlots <= 5) ? 44 : std::max(18, (222 - kCardW) / (jSlots - 1));
+        const int sx = jStartX + cursorIdx * jStep;
+        const int cy = 4 + bob;
+        const bool amberAcorn = (game.phase() == GamePhase::Playing &&
+                                 game.blindInfo().bossEffect == BossEffect::AmberAcorn);
+        const bool disabled = (game.phase() == GamePhase::Playing && game.disabledJokerIndex() == cursorIdx);
+        const auto& ji = game.jokers()[cursorIdx];
+
+        // Selected glow frame + Joker sprite on top
+        SDL_Rect glow{sx - 2, cy - 2, kCardW + 4, kCardH + 4};
+        SDL_SetRenderDrawColor(r_, 110, 224, 255, 255);
+        SDL_RenderDrawRect(r_, &glow);
+        drawJokerSprite(ji.id, sx, cy, true, true,
+                        ji.edition, disabled, amberAcorn, game.deckType(),
+                        ji.eternal, ji.perishableRounds, ji.rental);
+
+        if (jCount > 1) {
+            if (cursorIdx > 0) assets_.drawText("<", sx - 6, cy + 18, kColGold, FontSize::Small, true);
+            if (cursorIdx + 1 < jCount) assets_.drawText(">", sx + kCardW + 6, cy + 18, kColGold, FontSize::Small, true);
+        }
+
+        // Side mini-menu for Joker: ONLY Circle to Sell!
+        const int mw = 74;
+        const int mh = 22;
+        const int padSide = (jCount > 1 && cursorIdx + 1 < jCount) ? 10 : 4;
+        const int mx = (sx + kCardW + padSide + mw <= 476) ? (sx + kCardW + padSide) : (sx - mw - 4);
+        const int my = cy + (kCardH - mh) / 2;
+
+        drawPanel(mx - 2, my - 2, mw + 4, mh + 4, {16, 22, 28, 240}, kColGold);
+        if (ji.eternal) {
+            drawIconButton(mx, my, mw, mh, {48, 54, 62, 245}, kColBorder,
+                           BtnIcon::Circle, "ETERNAL", kColMuted, FontSize::Tiny);
+        } else {
+            drawIconButton(mx, my, mw, mh, {42, 148, 84, 255}, {132, 236, 174, 255},
+                           BtnIcon::Circle, "SELL $" + std::to_string(ji.sellValue()), kColWhite, FontSize::Tiny);
+        }
+    } else if (focusZone == FocusZone::Consumables) {
+        const int cMax = game.maxConsumableSlots();
+        const int cCount = static_cast<int>(game.consumables().size());
+        if (cursorIdx < 0 || cursorIdx >= cCount) return;
+        const int cSlots = std::max(1, std::max(cMax, cCount));
+        const int cStartX = (cSlots <= 2) ? 379 : 374;
+        const int cStep = (cSlots <= 2) ? 44 : std::max(18, (92 - kCardW) / (cSlots - 1));
+        const int sx = cStartX + cursorIdx * cStep;
+        const int cy = 4 + bob;
+
+        SDL_Rect glow{sx - 2, cy - 2, kCardW + 4, kCardH + 4};
+        SDL_SetRenderDrawColor(r_, 110, 224, 255, 255);
+        SDL_RenderDrawRect(r_, &glow);
+        drawConsumableSprite(game.consumables()[cursorIdx], sx, cy, true);
+
+        if (cCount > 1) {
+            if (cursorIdx > 0) assets_.drawText("<", sx - 6, cy + 18, kColGold, FontSize::Small, true);
+            if (cursorIdx + 1 < cCount) assets_.drawText(">", sx + kCardW + 6, cy + 18, kColGold, FontSize::Small, true);
+        }
+
+        // Side mini-menu for Tarot/Planet/Spectral: Cross = USE, Circle = SELL!
+        const int mw = 74;
+        const int mh = 44;
+        const int padLeft = (cCount > 1 && cursorIdx > 0) ? 10 : 4;
+        const int mx = (sx + kCardW + 4 + mw <= 476) ? (sx + kCardW + 4) : (sx - mw - padLeft);
+        const int my = std::max(4, cy + (kCardH - mh) / 2);
+        const bool canUse = game.canUseConsumable(cursorIdx);
+
+        drawPanel(mx - 2, my - 2, mw + 4, mh + 4, {16, 22, 28, 244}, kColGold);
+        drawIconButton(mx, my, mw, 20,
+                       canUse ? SDL_Color{214, 62, 50, 255} : SDL_Color{46, 52, 60, 240},
+                       canUse ? SDL_Color{255, 154, 144, 255} : kColBorder,
+                       BtnIcon::Cross, "USE",
+                       canUse ? kColWhite : kColMuted, FontSize::Tiny);
+        drawIconButton(mx, my + 24, mw, 20,
+                       {42, 148, 84, 255}, {132, 236, 174, 255},
+                       BtnIcon::Circle, "SELL $1", kColWhite, FontSize::Tiny);
+    }
 }
 
 void GameRenderer::drawScoringArea(const UIAnimator& anim) {
@@ -1575,8 +1664,8 @@ void GameRenderer::drawBoosterPackView(const GameState& game, const UIAnimator& 
     assets_.drawText(std::string(pdef.name) + "  -  Choose " + std::to_string(game.packPicksRemaining()),
                      300 + shx, 78 + shy, kColGold, FontSize::Small, true);
     if (!game.jokers().empty() || !game.consumables().empty()) {
-        assets_.drawText(trayFocus ? "DOWN: Back to pack  |  TRIANGLE: Sell"
-                                   : "UP: Manage Jokers / Items (sell to free slots)",
+        assets_.drawText(trayFocus ? "DOWN: Back to pack  |  CROSS: Select card to Move / Use / Sell"
+                                   : "UP: Manage Jokers / Items (move, use, or sell)",
                          300 + shx, 94 + shy, kColMuted, FontSize::Tiny, true);
     }
 
@@ -1728,8 +1817,37 @@ void GameRenderer::drawTooltipBar(const GameState& game, FocusZone focusZone, in
     }
 }
 
-void GameRenderer::drawActionBar(const GameState& game, const UIAnimator& anim, FocusZone focusZone) {
+void GameRenderer::drawActionBar(const GameState& game, const UIAnimator& anim,
+                                 FocusZone focusZone, const LobbyUIState& lobby) {
     const bool busy = anim.isScoring();
+
+    if (focusZone == FocusZone::Jokers || focusZone == FocusZone::Consumables) {
+        if (!lobby.traySelected) {
+            drawIconButton(128, 248, 108, 20, {30, 108, 210, 255}, {126, 194, 255, 255},
+                           BtnIcon::Cross, "SELECT CARD", kColWhite, FontSize::Tiny);
+            drawIconButton(242, 248, 128, 20, {34, 42, 50, 220}, kColBorder,
+                           BtnIcon::Down, "BACK TO TABLE", kColWhite, FontSize::Tiny);
+            drawIconButton(376, 248, 96, 20, {28, 34, 42, 220}, kColBorder,
+                           BtnIcon::Circle, "RUN INFO", kColGold, FontSize::Tiny);
+        } else if (focusZone == FocusZone::Jokers) {
+            drawIconButton(128, 248, 108, 20, {34, 96, 174, 255}, {126, 194, 255, 255},
+                           BtnIcon::Left, "MOVE JOKER", kColWhite, FontSize::Tiny);
+            drawIconButton(242, 248, 110, 20, {184, 128, 34, 255}, kColGold,
+                           BtnIcon::Cross, "DROP JOKER", kColWhite, FontSize::Tiny);
+            drawIconButton(358, 248, 114, 20, {42, 148, 84, 255}, {132, 236, 174, 255},
+                           BtnIcon::Circle, "SELL JOKER", kColWhite, FontSize::Tiny);
+        } else {
+            drawIconButton(128, 248, 84, 20, {34, 96, 174, 255}, {126, 194, 255, 255},
+                           BtnIcon::Left, "MOVE", kColWhite, FontSize::Tiny);
+            drawIconButton(216, 248, 82, 20, {214, 62, 50, 255}, {255, 154, 144, 255},
+                           BtnIcon::Cross, "USE", kColWhite, FontSize::Tiny);
+            drawIconButton(302, 248, 84, 20, {42, 148, 84, 255}, {132, 236, 174, 255},
+                           BtnIcon::Circle, "SELL", kColWhite, FontSize::Tiny);
+            drawIconButton(390, 248, 82, 20, {52, 60, 72, 235}, kColBorder,
+                           BtnIcon::Triangle, "DROP", kColWhite, FontSize::Tiny);
+        }
+        return;
+    }
 
     if (game.phase() == GamePhase::BoosterPack) {
         drawIconButton(128, 248, 120, 20, {30, 108, 210, 255}, {126, 194, 255, 255},
@@ -2318,7 +2436,7 @@ void GameRenderer::render(const GameState& game, const UIAnimator& anim,
 
     drawBackground(anim.time());
     drawSidebar(game, anim);
-    drawJokerAndConsumableTrays(game, anim, focusZone, cursorIdx);
+    drawJokerAndConsumableTrays(game, anim, focusZone, cursorIdx, lobby.traySelected);
 
     if (game.phase() == GamePhase::Shop) {
         drawShopView(game, anim, focusZone, cursorIdx);
@@ -2334,7 +2452,8 @@ void GameRenderer::render(const GameState& game, const UIAnimator& anim,
         }
     }
 
-    drawActionBar(game, anim, focusZone);
+    drawTraySelectionPopup(game, anim, focusZone, cursorIdx, lobby);
+    drawActionBar(game, anim, focusZone, lobby);
     drawModals(game, anim, lobby);
     drawEffectsOverlay(anim);
     if (lobby.runInfo.open) {

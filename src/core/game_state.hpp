@@ -215,6 +215,9 @@ public:
     bool moveJokerLeft(int jokerIdx);
     bool moveJokerRight(int jokerIdx);
     bool sellConsumable(int consIdx);
+    bool moveConsumableLeft(int consIdx);
+    bool moveConsumableRight(int consIdx);
+    bool canUseConsumable(int consIdx) const;
     bool useConsumable(int consIdx);
 
     bool ownsVoucher(VoucherId id) const;

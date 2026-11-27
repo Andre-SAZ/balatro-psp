@@ -2790,12 +2790,16 @@ bool GameState::sellJoker(int jokerIdx) {
 bool GameState::moveJokerLeft(int jokerIdx) {
     if (jokerIdx <= 0 || jokerIdx >= static_cast<int>(jokers_.size())) return false;
     std::swap(jokers_[jokerIdx], jokers_[jokerIdx - 1]);
+    if (disabledJokerIndex_ == jokerIdx) disabledJokerIndex_ = jokerIdx - 1;
+    else if (disabledJokerIndex_ == jokerIdx - 1) disabledJokerIndex_ = jokerIdx;
     return true;
 }
 
 bool GameState::moveJokerRight(int jokerIdx) {
     if (jokerIdx < 0 || jokerIdx + 1 >= static_cast<int>(jokers_.size())) return false;
     std::swap(jokers_[jokerIdx], jokers_[jokerIdx + 1]);
+    if (disabledJokerIndex_ == jokerIdx) disabledJokerIndex_ = jokerIdx + 1;
+    else if (disabledJokerIndex_ == jokerIdx + 1) disabledJokerIndex_ = jokerIdx;
     return true;
 }
 
@@ -2807,6 +2811,67 @@ bool GameState::sellConsumable(int consIdx) {
     notifyCardSold(-1);
     lastMessage_ = std::string("Sold ") + name + " (+$1)";
     return true;
+}
+
+bool GameState::moveConsumableLeft(int consIdx) {
+    if (consIdx <= 0 || consIdx >= static_cast<int>(consumables_.size())) return false;
+    std::swap(consumables_[consIdx], consumables_[consIdx - 1]);
+    return true;
+}
+
+bool GameState::moveConsumableRight(int consIdx) {
+    if (consIdx < 0 || consIdx + 1 >= static_cast<int>(consumables_.size())) return false;
+    std::swap(consumables_[consIdx], consumables_[consIdx + 1]);
+    return true;
+}
+
+bool GameState::canUseConsumable(int consIdx) const {
+    if (consIdx < 0 || consIdx >= static_cast<int>(consumables_.size())) return false;
+    const ConsumableId id = consumables_[consIdx];
+    const ConsumableDef& def = getConsumableDef(id);
+
+    if (def.kind == ConsumableKind::Planet) return true;
+
+    if (def.kind == ConsumableKind::Spectral) {
+        if (id == ConsumableId::BlackHole) return true;
+        if (id == ConsumableId::TheSoul || id == ConsumableId::Wraith) {
+            return static_cast<int>(jokers_.size()) < maxJokerSlots();
+        }
+        if (id == ConsumableId::Ectoplasm || id == ConsumableId::Hex) {
+            for (const auto& j : jokers_) {
+                if (j.edition == Edition::Base) return true;
+            }
+            return false;
+        }
+        if (id == ConsumableId::Ankh) return !jokers_.empty();
+        if (phase_ != GamePhase::Playing || hand_.empty()) return false;
+        if (id == ConsumableId::Familiar || id == ConsumableId::Grim ||
+            id == ConsumableId::Incantation || id == ConsumableId::Sigil ||
+            id == ConsumableId::Ouija || id == ConsumableId::Immolate) {
+            return true;
+        }
+        return selectedCount() == 1;
+    }
+
+    // Tarot cards
+    if (id == ConsumableId::TheHermit || id == ConsumableId::Temperance ||
+        id == ConsumableId::TheHighPriestess || id == ConsumableId::TheEmperor) {
+        return true;
+    }
+    if (id == ConsumableId::TheFool) return hasLastUsedConsumable_;
+    if (id == ConsumableId::WheelOfFortune) {
+        for (const auto& j : jokers_) {
+            if (j.edition == Edition::Base) return true;
+        }
+        return false;
+    }
+    if (id == ConsumableId::Judgement) {
+        return static_cast<int>(jokers_.size()) < maxJokerSlots();
+    }
+    if (phase_ != GamePhase::Playing) return false;
+    const int sel = selectedCount();
+    if (id == ConsumableId::Death) return sel == 2;
+    return sel >= 1 && sel <= def.maxSelect;
 }
 
 bool GameState::useConsumable(int consIdx) {
@@ -3181,7 +3246,7 @@ bool GameState::useConsumable(int consIdx) {
 
         std::uniform_int_distribution<size_t> dist(0, pool.size() - 1);
         JokerId chosen = pool[dist(rng_)];
-        jokers_.push_back(JokerInstance{chosen});
+        addJoker(chosen);
         lastMessage_ = std::string("Judgement created ") + getJokerDef(chosen).name + "!";
         return true;
     }
