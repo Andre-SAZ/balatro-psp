@@ -19,9 +19,13 @@
 using namespace balatro;
 using namespace balatro::ui;
 
+#if defined(__psp__) || defined(PSP)
+extern "C" volatile balatro::RAState g_balatroRAState;
+#else
 extern "C" {
 __attribute__((used)) volatile balatro::RAState g_balatroRAState{};
 }
+#endif
 
 namespace {
 
@@ -138,9 +142,22 @@ int main(int argc, char* argv[]) {
     game.setPhase(GamePhase::MainMenu);
 
     LobbyUIState lobby{};
-    saveMgr.loadProfile(lobby.profile);
-    lobby.runSave = saveMgr.peekRunSave();
-    {
+    lobby.profileSlot = saveMgr.loadActiveSlot();
+
+    auto refreshProfileSlots = [&]() {
+        for (int s = 0; s < SaveManager::kSlotCount; ++s) {
+            lobby.slotHasProfile[s] = saveMgr.hasProfileInSlot(s);
+            ProfileData sp{};
+            if (saveMgr.loadProfileInSlot(s, sp)) {
+                lobby.slotProfiles[s] = sp;
+            } else {
+                lobby.slotProfiles[s] = ProfileData{};
+            }
+            lobby.slotRunSaves[s] = saveMgr.peekRunSaveInSlot(s);
+        }
+    };
+
+    auto applyActiveProfileSettings = [&]() {
         static constexpr float kInitSpeeds[3] = {1.0f, 2.0f, 4.0f};
         lobby.pause.speedLevel = std::clamp<int>(lobby.profile.speedLevel, 0, 2);
         animator.setSpeedMultiplier(kInitSpeeds[lobby.pause.speedLevel]);
@@ -149,7 +166,19 @@ int main(int argc, char* argv[]) {
         lobby.pause.musicVolume = audio.musicVolume();
         lobby.pause.sfxVolume = audio.sfxVolume();
         lobby.pause.muted = audio.isMuted();
-    }
+    };
+
+    auto loadActiveProfileSlot = [&](int slot) {
+        saveMgr.setActiveSlot(slot);
+        lobby.profileSlot = saveMgr.activeSlot();
+        lobby.profile = ProfileData{};
+        saveMgr.loadProfile(lobby.profile);
+        lobby.runSave = saveMgr.peekRunSave();
+        applyActiveProfileSettings();
+        refreshProfileSlots();
+    };
+
+    loadActiveProfileSlot(lobby.profileSlot);
 
     auto syncProfileAndSaveRun = [&](bool saveMidRun) {
         if (game.ante() > lobby.profile.bestAnte) {
@@ -171,6 +200,20 @@ int main(int argc, char* argv[]) {
             }
             lobby.runSave = saveMgr.peekRunSave();
         }
+        refreshProfileSlots();
+    };
+
+    auto toggleUnlockAllWithGuard = [&]() {
+        if (!lobby.profile.unlockAll && !lobby.profile.areAchievementsDisabled() && !lobby.confirmUnlockAll) {
+            lobby.confirmUnlockAll = true;
+            audio.play(Sfx::Cancel);
+            return;
+        }
+        lobby.confirmUnlockAll = false;
+        lobby.profile.setUnlockAll(!lobby.profile.unlockAll);
+        saveMgr.saveProfile(lobby.profile);
+        refreshProfileSlots();
+        audio.play(Sfx::Tarot);
     };
 
     FocusZone focusZone = FocusZone::Hand;
@@ -180,6 +223,7 @@ int main(int argc, char* argv[]) {
     int analogCooldown = 0;
     bool running = true;
     bool playedWinSfx = false;
+    int lastCashOutRevealed = 0;
     bool recordedAnte8Win = false;
     uint8_t raSessionWins = 0;
     uint32_t raFrameCounter = 0;
@@ -339,13 +383,16 @@ int main(int argc, char* argv[]) {
                     audio.play(Sfx::Cancel);
                     lobby.optionsOpen = false;
                     lobby.confirmResetProfile = false;
+                    lobby.confirmUnlockAll = false;
                 } else if (moveUp) {
                     lobby.optionsCursor = (lobby.optionsCursor + kOptRows - 1) % kOptRows;
                     lobby.confirmResetProfile = false;
+                    lobby.confirmUnlockAll = false;
                     audio.play(Sfx::Button);
                 } else if (moveDown) {
                     lobby.optionsCursor = (lobby.optionsCursor + 1) % kOptRows;
                     lobby.confirmResetProfile = false;
+                    lobby.confirmUnlockAll = false;
                     audio.play(Sfx::Button);
                 } else if (moveLeft || moveRight) {
                     const int dir = moveRight ? 1 : -1;
@@ -370,9 +417,7 @@ int main(int argc, char* argv[]) {
                         saveMgr.saveProfile(lobby.profile);
                         audio.play(Sfx::Button);
                     } else if (lobby.optionsCursor == 3) {
-                        lobby.profile.unlockAll = !lobby.profile.unlockAll;
-                        saveMgr.saveProfile(lobby.profile);
-                        audio.play(Sfx::Tarot);
+                        toggleUnlockAllWithGuard();
                     }
                 } else if (pressed & PSP_CTRL_CROSS) {
                     if (lobby.optionsCursor == 0) {
@@ -396,9 +441,7 @@ int main(int argc, char* argv[]) {
                         saveMgr.saveProfile(lobby.profile);
                         audio.play(Sfx::Button);
                     } else if (lobby.optionsCursor == 3) {
-                        lobby.profile.unlockAll = !lobby.profile.unlockAll;
-                        saveMgr.saveProfile(lobby.profile);
-                        audio.play(Sfx::Tarot);
+                        toggleUnlockAllWithGuard();
                     } else if (lobby.optionsCursor == 4) {
                         if (!lobby.confirmResetProfile) {
                             lobby.confirmResetProfile = true;
@@ -411,13 +454,50 @@ int main(int argc, char* argv[]) {
                             saveMgr.saveProfile(lobby.profile);
                             saveMgr.deleteRunSave();
                             lobby.runSave = saveMgr.peekRunSave();
+                            refreshProfileSlots();
                             lobby.confirmResetProfile = false;
+                            lobby.confirmUnlockAll = false;
                             audio.play(Sfx::Tarot);
                         }
                     } else if (lobby.optionsCursor == 5) {
                         lobby.optionsOpen = false;
                         lobby.confirmResetProfile = false;
+                        lobby.confirmUnlockAll = false;
                         audio.play(Sfx::Button);
+                    }
+                }
+            } else if (lobby.profileSelectOpen) {
+                if (pressed & (PSP_CTRL_CIRCLE | PSP_CTRL_START)) {
+                    audio.play(Sfx::Cancel);
+                    lobby.profileSelectOpen = false;
+                    lobby.confirmResetProfile = false;
+                } else if (moveUp) {
+                    lobby.profileSelectCursor = (lobby.profileSelectCursor + 2) % 3;
+                    lobby.confirmResetProfile = false;
+                    audio.play(Sfx::Button);
+                } else if (moveDown) {
+                    lobby.profileSelectCursor = (lobby.profileSelectCursor + 1) % 3;
+                    lobby.confirmResetProfile = false;
+                    audio.play(Sfx::Button);
+                } else if (pressed & PSP_CTRL_CROSS) {
+                    loadActiveProfileSlot(lobby.profileSelectCursor);
+                    lobby.profileSelectOpen = false;
+                    lobby.confirmResetProfile = false;
+                    lobby.menuCursor = 0;
+                    audio.play(Sfx::Tarot);
+                } else if (pressed & PSP_CTRL_TRIANGLE) {
+                    if (!lobby.confirmResetProfile) {
+                        lobby.confirmResetProfile = true;
+                        audio.play(Sfx::Cancel);
+                    } else {
+                        saveMgr.deleteSlot(lobby.profileSelectCursor);
+                        if (lobby.profileSelectCursor == lobby.profileSlot) {
+                            loadActiveProfileSlot(lobby.profileSlot);
+                        } else {
+                            refreshProfileSlots();
+                        }
+                        lobby.confirmResetProfile = false;
+                        audio.play(Sfx::Tarot);
                     }
                 }
             } else if (lobby.githubOpen) {
@@ -427,16 +507,34 @@ int main(int argc, char* argv[]) {
                 }
             } else {
                 const int menuCount = lobby.runSave.valid ? 6 : 5;
-                lobby.menuCursor = std::clamp(lobby.menuCursor, 0, menuCount - 1);
+                lobby.menuCursor = std::clamp(lobby.menuCursor, -1, menuCount - 1);
 
                 if (pressed & PSP_CTRL_START) {
                     running = false;
                 }
-                if (moveLeft) { lobby.menuCursor = (lobby.menuCursor + menuCount - 1) % menuCount; audio.play(Sfx::Button); }
-                if (moveRight) { lobby.menuCursor = (lobby.menuCursor + 1) % menuCount; audio.play(Sfx::Button); }
+                if (pressed & PSP_CTRL_TRIANGLE) {
+                    refreshProfileSlots();
+                    lobby.profileSelectOpen = true;
+                    lobby.profileSelectCursor = lobby.profileSlot;
+                    lobby.confirmResetProfile = false;
+                    audio.play(Sfx::Button);
+                }
+                if (moveLeft) {
+                    lobby.menuCursor = (lobby.menuCursor <= -1) ? (menuCount - 1) : (lobby.menuCursor - 1);
+                    audio.play(Sfx::Button);
+                }
+                if (moveRight) {
+                    lobby.menuCursor = (lobby.menuCursor >= menuCount - 1) ? -1 : (lobby.menuCursor + 1);
+                    audio.play(Sfx::Button);
+                }
                 if (pressed & PSP_CTRL_CROSS) {
                     audio.play(Sfx::Button);
-                    if (lobby.runSave.valid) {
+                    if (lobby.menuCursor == -1) {
+                        refreshProfileSlots();
+                        lobby.profileSelectOpen = true;
+                        lobby.profileSelectCursor = lobby.profileSlot;
+                        lobby.confirmResetProfile = false;
+                    } else if (lobby.runSave.valid) {
                         if (lobby.menuCursor == 0) {
                             if (saveMgr.loadRun(game)) {
                                 animator.reset();
@@ -516,9 +614,9 @@ int main(int argc, char* argv[]) {
                     audio.play(Sfx::Button);
                 }
                 if (pressed & PSP_CTRL_SELECT) {
-                    lobby.profile.unlockAll = !lobby.profile.unlockAll;
-                    saveMgr.saveProfile(lobby.profile);
-                    audio.play(Sfx::Tarot);
+                    toggleUnlockAllWithGuard();
+                } else if (moveLeft || moveRight || moveUp || moveDown || (pressed & (PSP_CTRL_CIRCLE | PSP_CTRL_CROSS | PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER))) {
+                    lobby.confirmUnlockAll = false;
                 }
                 if (pressed & PSP_CTRL_TRIANGLE) {
                     lobby.editingSeed = true;
@@ -664,9 +762,21 @@ int main(int argc, char* argv[]) {
                     focusZone = (game.phase() == GamePhase::Shop) ? FocusZone::Shop : FocusZone::Hand;
                     cursorIdx = 0;
                 }
+            } else {
+                // Inside a Booster Pack: FocusZone::Hand = pack cards, Jokers/Consumables = owned trays
+                if (focusZone != FocusZone::Jokers && focusZone != FocusZone::Consumables) {
+                    focusZone = FocusZone::Hand;
+                }
+                if ((focusZone == FocusZone::Jokers && game.jokers().empty()) ||
+                    (focusZone == FocusZone::Consumables && game.consumables().empty())) {
+                    focusZone = FocusZone::Hand;
+                    cursorIdx = 0;
+                }
             }
 
-            const int activeCount = (game.phase() == GamePhase::BoosterPack)
+            const bool packTrayFocus = (game.phase() == GamePhase::BoosterPack &&
+                                        (focusZone == FocusZone::Jokers || focusZone == FocusZone::Consumables));
+            const int activeCount = (game.phase() == GamePhase::BoosterPack && !packTrayFocus)
                                         ? static_cast<int>(game.packChoices().size())
                                         : zoneItemCount(game, focusZone);
             if (activeCount > 0) {
@@ -840,24 +950,99 @@ int main(int argc, char* argv[]) {
                 if (!playedWinSfx) {
                     audio.play(Sfx::Win);
                     playedWinSfx = true;
+                    lobby.cashOutStart = animator.time();
+                    lobby.cashOutRevealAll = false;
+                    lastCashOutRevealed = 0;
                 }
-                if (pressed & PSP_CTRL_CROSS) {
+                const int totalRows = cashOutRowCount(game);
+                const int revealedNow = cashOutRevealedCount(lobby, animator.time(), totalRows);
+                if (revealedNow > lastCashOutRevealed) {
+                    lastCashOutRevealed = revealedNow;
                     audio.play(Sfx::Coin);
-                    game.enterShop();
-                    syncProfileAndSaveRun(true);
-                    focusZone = FocusZone::Shop;
-                    cursorIdx = 0;
+                }
+                const bool done = cashOutFinished(lobby, animator.time(), totalRows);
+                if (pressed & PSP_CTRL_CROSS) {
+                    if (!done) {
+                        lobby.cashOutRevealAll = true;
+                        lastCashOutRevealed = totalRows;
+                        audio.play(Sfx::Coin);
+                    } else {
+                        audio.play(Sfx::Coin);
+                        lobby.cashOutStart = -1.0f;
+                        lobby.cashOutRevealAll = false;
+                        lastCashOutRevealed = 0;
+                        game.enterShop();
+                        syncProfileAndSaveRun(true);
+                        focusZone = FocusZone::Shop;
+                        cursorIdx = 0;
+                    }
                 }
             } else if (game.phase() == GamePhase::BoosterPack) {
                 if (animator.isPackBursting()) {
                     if (pressed & (PSP_CTRL_CROSS | PSP_CTRL_SQUARE)) {
                         animator.skipPackOpen();
                     }
+                } else if (packTrayFocus) {
+                    // Manage owned Jokers / Consumables while a pack is open (sell to free slots)
+                    if (moveLeft && activeCount > 0) {
+                        if (focusZone == FocusZone::Consumables && cursorIdx == 0 && !game.jokers().empty()) {
+                            focusZone = FocusZone::Jokers;
+                            cursorIdx = static_cast<int>(game.jokers().size()) - 1;
+                        } else {
+                            cursorIdx = (cursorIdx + activeCount - 1) % activeCount;
+                        }
+                        audio.play(Sfx::Button);
+                    }
+                    if (moveRight && activeCount > 0) {
+                        if (focusZone == FocusZone::Jokers && cursorIdx == activeCount - 1 && !game.consumables().empty()) {
+                            focusZone = FocusZone::Consumables;
+                            cursorIdx = 0;
+                        } else {
+                            cursorIdx = (cursorIdx + 1) % activeCount;
+                        }
+                        audio.play(Sfx::Button);
+                    }
+                    if (moveUp && focusZone == FocusZone::Consumables && !game.jokers().empty()) {
+                        focusZone = FocusZone::Jokers;
+                        cursorIdx = 0;
+                        audio.play(Sfx::Button);
+                    }
+                    if (moveDown) {
+                        focusZone = FocusZone::Hand;
+                        cursorIdx = 0;
+                        audio.play(Sfx::Button);
+                    }
+                    if (pressed & PSP_CTRL_TRIANGLE) {
+                        const bool sold = (focusZone == FocusZone::Jokers) ? game.sellJoker(cursorIdx)
+                                                                           : game.sellConsumable(cursorIdx);
+                        if (sold) {
+                            audio.play(Sfx::Coin);
+                            syncProfileAndSaveRun(true);
+                        } else {
+                            audio.play(Sfx::Cancel);
+                        }
+                    }
+                    if ((pressed & PSP_CTRL_CROSS) && focusZone == FocusZone::Consumables) {
+                        const ConsumableId usedId = (cursorIdx >= 0 && cursorIdx < static_cast<int>(game.consumables().size()))
+                                                        ? game.consumables()[cursorIdx] : ConsumableId::Pluto;
+                        if (game.useConsumable(cursorIdx)) {
+                            audio.play(Sfx::Tarot);
+                            animator.startConsumableUse(usedId, game.lastMessage());
+                            syncProfileAndSaveRun(true);
+                        } else {
+                            audio.play(Sfx::Cancel);
+                        }
+                    }
                 } else {
                     const int pCount = static_cast<int>(game.packChoices().size());
                     if (pCount > 0) cursorIdx = std::clamp(cursorIdx, 0, pCount - 1);
                     if (moveLeft && pCount > 0) { cursorIdx = (cursorIdx + pCount - 1) % pCount; audio.play(Sfx::Button); }
                     if (moveRight && pCount > 0) { cursorIdx = (cursorIdx + 1) % pCount; audio.play(Sfx::Button); }
+                    if (moveUp && (!game.jokers().empty() || !game.consumables().empty())) {
+                        focusZone = !game.jokers().empty() ? FocusZone::Jokers : FocusZone::Consumables;
+                        cursorIdx = 0;
+                        audio.play(Sfx::Button);
+                    }
                     if (pressed & PSP_CTRL_CROSS) {
                         const bool validChoice = (cursorIdx >= 0 && cursorIdx < pCount);
                         const PackChoice preview = validChoice ? game.packChoices()[cursorIdx] : PackChoice{};

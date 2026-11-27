@@ -324,6 +324,51 @@ int main() {
             assert(ra.playedHandCount == 1u);
             assert(ra.playedCardRank[0] >= 1u && ra.playedCardRank[0] <= 13u);
             assert(ra.playedCardRank[1] == 0u);
+            assert(!rg.lastPayoutLines().empty() || rg.phase() != GamePhase::RoundWon);
+
+            // Multi-slot Profile & permanent Unlock All flag test
+            SaveManager slotSm("/tmp/balatro_psp_slot_test");
+            slotSm.deleteSlot(0);
+            slotSm.deleteSlot(1);
+            slotSm.deleteSlot(2);
+
+            slotSm.setActiveSlot(1); // P2
+            assert(slotSm.loadActiveSlot() == 1);
+            ProfileData p2{};
+            p2.totalWins = 7;
+            p2.setUnlockAll(true);
+            assert(p2.areAchievementsDisabled());
+            p2.setUnlockAll(false); // Even after turning Unlock All OFF, unlockAllUsed stays true!
+            assert(!p2.unlockAll);
+            assert(p2.unlockAllUsed);
+            assert(p2.areAchievementsDisabled());
+            assert(slotSm.saveProfile(p2));
+
+            ProfileData p2Loaded{};
+            assert(slotSm.loadProfileInSlot(1, p2Loaded));
+            assert(p2Loaded.totalWins == 7);
+            assert(!p2Loaded.unlockAll);
+            assert(p2Loaded.unlockAllUsed);
+            assert(p2Loaded.areAchievementsDisabled());
+
+            syncRAState(ra, rg, p2Loaded, false, 1, 43);
+            assert(ra.unlockAllFlag == 1u);
+
+            // P1 remains clean and independent
+            slotSm.setActiveSlot(0);
+            ProfileData p1{};
+            p1.totalWins = 3;
+            assert(!p1.areAchievementsDisabled());
+            assert(slotSm.saveProfile(p1));
+            ProfileData p1Loaded{};
+            assert(slotSm.loadProfileInSlot(0, p1Loaded));
+            assert(p1Loaded.totalWins == 3);
+            assert(!p1Loaded.areAchievementsDisabled());
+            syncRAState(ra, rg, p1Loaded, false, 1, 44);
+            assert(ra.unlockAllFlag == 0u);
+
+            slotSm.deleteSlot(0);
+            slotSm.deleteSlot(1);
         }
     }
 

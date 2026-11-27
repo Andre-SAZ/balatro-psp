@@ -10,7 +10,7 @@ namespace {
 
 constexpr uint32_t kProfileMagic = 0x504C5442u; // "BTLP"
 constexpr uint32_t kRunMagic = 0x524C5442u;     // "BTLR"
-constexpr uint32_t kProfileSaveVersion = 7u;
+constexpr uint32_t kProfileSaveVersion = 8u;
 constexpr uint32_t kRunSaveVersion = 9u;
 
 template <typename T>
@@ -81,6 +81,49 @@ void SaveManager::ensureDir() const {
     mkdir(saveDir_.c_str(), 0777);
 }
 
+std::string SaveManager::profilePathForSlot(int slot) const {
+    const int s = (slot >= 0 && slot < kSlotCount) ? slot : 0;
+    if (s == 0) return saveDir_ + "/profile.sav";
+    return saveDir_ + "/profile_" + std::to_string(s + 1) + ".sav";
+}
+
+std::string SaveManager::runPathForSlot(int slot) const {
+    const int s = (slot >= 0 && slot < kSlotCount) ? slot : 0;
+    if (s == 0) return saveDir_ + "/run.sav";
+    return saveDir_ + "/run_" + std::to_string(s + 1) + ".sav";
+}
+
+void SaveManager::setActiveSlot(int slot) {
+    activeSlot_ = (slot >= 0 && slot < kSlotCount) ? slot : 0;
+    ensureDir();
+    std::ofstream out(activeSlotPath(), std::ios::binary | std::ios::trunc);
+    if (out) {
+        const uint8_t s = static_cast<uint8_t>(activeSlot_);
+        writePod(out, s);
+    }
+}
+
+int SaveManager::loadActiveSlot() {
+    std::ifstream in(activeSlotPath(), std::ios::binary);
+    uint8_t s = 0;
+    if (in && readPod(in, s) && s < static_cast<uint8_t>(kSlotCount)) {
+        activeSlot_ = static_cast<int>(s);
+    } else {
+        activeSlot_ = 0;
+    }
+    return activeSlot_;
+}
+
+bool SaveManager::hasProfileInSlot(int slot) const {
+    std::ifstream in(profilePathForSlot(slot), std::ios::binary);
+    return static_cast<bool>(in);
+}
+
+void SaveManager::deleteSlot(int slot) const {
+    std::remove(profilePathForSlot(slot).c_str());
+    std::remove(runPathForSlot(slot).c_str());
+}
+
 bool SaveManager::saveProfile(const ProfileData& profile) const {
     ensureDir();
     const std::string tmp = profilePath() + ".tmp";
@@ -103,6 +146,7 @@ bool SaveManager::saveProfile(const ProfileData& profile) const {
     writePod(out, profile.musicVolume);
     writePod(out, profile.sfxVolume);
     writePod(out, profile.completedChallengesMask);
+    writePod(out, static_cast<uint8_t>((profile.unlockAll || profile.unlockAllUsed) ? 1 : 0));
     out.flush();
     const bool ok = static_cast<bool>(out);
     out.close();
@@ -113,7 +157,11 @@ bool SaveManager::saveProfile(const ProfileData& profile) const {
 }
 
 bool SaveManager::loadProfile(ProfileData& outProfile) const {
-    std::ifstream in(profilePath(), std::ios::binary);
+    return loadProfileInSlot(activeSlot_, outProfile);
+}
+
+bool SaveManager::loadProfileInSlot(int slot, ProfileData& outProfile) const {
+    std::ifstream in(profilePathForSlot(slot), std::ios::binary);
     if (!in) return false;
 
     uint32_t magic = 0, version = 0;
@@ -160,6 +208,7 @@ bool SaveManager::loadProfile(ProfileData& outProfile) const {
         uint8_t uAll = 0;
         if (!readPod(in, tmp.deckMaxStake) || !readPod(in, uAll)) return false;
         tmp.unlockAll = (uAll != 0);
+        tmp.unlockAllUsed = tmp.unlockAll;
     } else {
         // Migrate legacy profile: any deck with wins has at least Red Stake unlocked
         for (size_t i = 0; i < tmp.deckWins.size(); ++i) {
@@ -177,6 +226,12 @@ bool SaveManager::loadProfile(ProfileData& outProfile) const {
 
     if (version >= 7u) {
         if (!readPod(in, tmp.completedChallengesMask)) return false;
+    }
+
+    if (version >= 8u) {
+        uint8_t uUsed = 0;
+        if (!readPod(in, uUsed)) return false;
+        tmp.unlockAllUsed = (uUsed != 0) || tmp.unlockAll;
     }
 
     outProfile = tmp;
@@ -339,8 +394,12 @@ bool SaveManager::saveRun(const GameState& game) const {
 }
 
 RunSavePreview SaveManager::peekRunSave() const {
+    return peekRunSaveInSlot(activeSlot_);
+}
+
+RunSavePreview SaveManager::peekRunSaveInSlot(int slot) const {
     RunSavePreview p{};
-    std::ifstream in(runPath(), std::ios::binary);
+    std::ifstream in(runPathForSlot(slot), std::ios::binary);
     if (!in) return p;
 
     uint32_t magic = 0, version = 0;

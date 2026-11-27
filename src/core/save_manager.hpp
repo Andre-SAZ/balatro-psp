@@ -19,10 +19,20 @@ struct ProfileData {
     std::array<uint8_t, static_cast<std::size_t>(JokerId::Count)> discoveredJokers{};
     std::array<uint8_t, static_cast<std::size_t>(ConsumableId::Count)> discoveredConsumables{};
     bool unlockAll = false;
+    bool unlockAllUsed = false; // permanent flag once Unlock All has ever been enabled on this profile
     uint8_t speedLevel = 0;    // 0=1x, 1=2x, 2=4x
     uint8_t musicVolume = 40;  // 0..100
     uint8_t sfxVolume = 70;    // 0..100
     uint32_t completedChallengesMask = 0; // bit (int(ChallengeId) - 1) set when beaten
+
+    bool areAchievementsDisabled() const {
+        return unlockAll || unlockAllUsed;
+    }
+
+    void setUnlockAll(bool enabled) {
+        unlockAll = enabled;
+        if (enabled) unlockAllUsed = true;
+    }
 
     int discoveredJokerCount() const {
         int c = 0;
@@ -160,9 +170,22 @@ struct RunSavePreview {
 
 class SaveManager {
 public:
+    static constexpr int kSlotCount = 3;
+
     explicit SaveManager(std::string saveDir = "save");
 
-    // Profile (Roguelite permanent meta-progression)
+    // Active profile slot (0 = P1, 1 = P2, 2 = P3)
+    int activeSlot() const { return activeSlot_; }
+    void setActiveSlot(int slot);
+    int loadActiveSlot();
+
+    // Per-slot queries & management
+    bool hasProfileInSlot(int slot) const;
+    bool loadProfileInSlot(int slot, ProfileData& outProfile) const;
+    RunSavePreview peekRunSaveInSlot(int slot) const;
+    void deleteSlot(int slot) const;
+
+    // Profile (Roguelite permanent meta-progression for active slot)
     bool saveProfile(const ProfileData& profile) const;
     bool loadProfile(ProfileData& outProfile) const;
 
@@ -175,10 +198,14 @@ public:
 
 private:
     void ensureDir() const;
-    std::string profilePath() const { return saveDir_ + "/profile.sav"; }
-    std::string runPath() const { return saveDir_ + "/run.sav"; }
+    std::string profilePathForSlot(int slot) const;
+    std::string runPathForSlot(int slot) const;
+    std::string activeSlotPath() const { return saveDir_ + "/active_slot.sav"; }
+    std::string profilePath() const { return profilePathForSlot(activeSlot_); }
+    std::string runPath() const { return runPathForSlot(activeSlot_); }
 
     std::string saveDir_;
+    int activeSlot_ = 0;
 };
 
 } // namespace balatro

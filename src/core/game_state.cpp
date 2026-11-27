@@ -576,6 +576,7 @@ void GameState::startBlind(int ante, BlindType type, BossEffect forcedBoss) {
 
     roundScore_ = 0;
     lastPayout_ = 0;
+    lastPayoutLines_.clear();
     phase_ = GamePhase::Playing;
     lastPlayed_.clear();
     lastBreakdown_ = ScoreBreakdown{};
@@ -648,9 +649,13 @@ void GameState::openBlindSelectForNext() {
         rollTagsForCurrentAnte();
     }
     blindInfo_ = (blindType_ == BlindType::Boss)
-        ? createBlindInfo(ante_, blindType_, currentAnteBoss_)
-        : createBlindInfo(ante_, blindType_);
+        ? createBlindInfo(ante_, blindType_, currentAnteBoss_, static_cast<int>(stake_))
+        : createBlindInfo(ante_, blindType_, static_cast<int>(stake_));
     if (deckType_ == DeckType::Plasma) blindInfo_.targetScore *= 2;
+    if (challenge_ == ChallengeId::TheOmelette || challenge_ == ChallengeId::MadWorld ||
+        (challenge_ == ChallengeId::Cruelty && blindType_ != BlindType::Boss)) {
+        blindInfo_.rewardMoney = 0;
+    }
     roundScore_ = 0;
     handsLeft_ = maxHands_;
     discardsLeft_ = maxDiscards_;
@@ -694,8 +699,11 @@ void GameState::applySkipTag(SkipTagId tag) {
         case SkipTagId::Boss:
             rollBossForCurrentAnte();
             if (blindType_ == BlindType::Boss) {
-                blindInfo_ = createBlindInfo(ante_, BlindType::Boss, currentAnteBoss_);
+                blindInfo_ = createBlindInfo(ante_, BlindType::Boss, currentAnteBoss_, static_cast<int>(stake_));
                 if (deckType_ == DeckType::Plasma) blindInfo_.targetScore *= 2;
+                if (challenge_ == ChallengeId::TheOmelette || challenge_ == ChallengeId::MadWorld) {
+                    blindInfo_.rewardMoney = 0;
+                }
             }
             lastMessage_ = std::string(tdef.name) + ": Boss rerolled to " +
                            createBlindInfo(ante_, BlindType::Boss, currentAnteBoss_).name + "!";
@@ -751,9 +759,13 @@ bool GameState::skipCurrentBlind() {
         blindType_ = BlindType::Boss;
     }
     blindInfo_ = (blindType_ == BlindType::Boss)
-        ? createBlindInfo(ante_, blindType_, currentAnteBoss_)
-        : createBlindInfo(ante_, blindType_);
+        ? createBlindInfo(ante_, blindType_, currentAnteBoss_, static_cast<int>(stake_))
+        : createBlindInfo(ante_, blindType_, static_cast<int>(stake_));
     if (deckType_ == DeckType::Plasma) blindInfo_.targetScore *= 2;
+    if (challenge_ == ChallengeId::TheOmelette || challenge_ == ChallengeId::MadWorld ||
+        (challenge_ == ChallengeId::Cruelty && blindType_ != BlindType::Boss)) {
+        blindInfo_.rewardMoney = 0;
+    }
 
     int copies = 1;
     if (tag != SkipTagId::Double) {
@@ -1857,22 +1869,32 @@ ScoreBreakdown GameState::playSelectedHand() {
             uniquePlanets += static_cast<int>(mask & 1u);
         }
 
+        lastPayoutLines_.clear();
+        auto addLine = [&](const std::string& label, int amount) {
+            if (amount != 0) lastPayoutLines_.push_back(PayoutLine{label, amount});
+        };
         int jokerMoney = 0;
         for (const auto& j : jokers_) {
-            if (j.id == JokerId::J_Golden) jokerMoney += 4;
-            else if (j.id == JokerId::J_Cloud9) jokerMoney += ninesInDeck;
-            else if (j.id == JokerId::J_Rocket) jokerMoney += std::max(1, static_cast<int>(j.counter));
-            else if (j.id == JokerId::J_DelayedGrat && discardsUsedThisRound_ == 0) jokerMoney += discardsLeft_ * 2;
-            else if (j.id == JokerId::J_Satellite) jokerMoney += uniquePlanets;
+            int gain = 0;
+            if (j.id == JokerId::J_Golden) gain = 4;
+            else if (j.id == JokerId::J_Cloud9) gain = ninesInDeck;
+            else if (j.id == JokerId::J_Rocket) gain = std::max(1, static_cast<int>(j.counter));
+            else if (j.id == JokerId::J_DelayedGrat && discardsUsedThisRound_ == 0) gain = discardsLeft_ * 2;
+            else if (j.id == JokerId::J_Satellite) gain = uniquePlanets;
+            if (gain != 0) {
+                jokerMoney += gain;
+                addLine(getJokerDef(j.id).name, gain);
+            }
         }
         // Gold cards held in hand at end of round earn $3 each (retriggered by Mime & Red Seal)
         // Blue Seal cards held in hand at end of round create the Planet for the final played hand
         const int baseHeldTriggers = 1 + countHeldCardRetriggers(jokers_);
+        int goldCardMoney = 0;
         for (const Card& hc : hand_) {
             if (hc.debuffed) continue;
             const int heldTriggers = baseHeldTriggers + (hc.seal == Seal::Red ? 1 : 0);
             if (hc.enhancement == Enhancement::Gold) {
-                jokerMoney += 3 * heldTriggers;
+                goldCardMoney += 3 * heldTriggers;
             }
             if (hc.seal == Seal::Blue && breakdown.eval.type != HandType::None) {
                 const ConsumableId pid = planetForHandType(breakdown.eval.type);
@@ -1883,15 +1905,24 @@ ScoreBreakdown GameState::playSelectedHand() {
                 }
             }
         }
-        // Investment Tag: +$25 after defeating Boss Blind
+        jokerMoney += goldCardMoney;
+        addLine("Gold Cards held", goldCardMoney);
+        // Investment Tag: +$25 after defeating Boss Blind (each tag pays separately)
         if (blindType_ == BlindType::Boss) {
+            int investCount = 0;
             for (auto it = pendingTags_.begin(); it != pendingTags_.end();) {
                 if (*it == SkipTagId::Investment) {
-                    jokerMoney += 25;
+                    ++investCount;
                     it = pendingTags_.erase(it);
                 } else {
                     ++it;
                 }
+            }
+            if (investCount > 0) {
+                jokerMoney += 25 * investCount;
+                addLine(investCount > 1 ? ("Investment Tag x" + std::to_string(investCount))
+                                        : std::string("Investment Tag"),
+                        25 * investCount);
             }
         }
         // Typecast: after defeating Ante 4 Boss, all Jokers become Eternal
@@ -1905,7 +1936,11 @@ ScoreBreakdown GameState::playSelectedHand() {
                 pendingTags_.push_back(SkipTagId::Double);
             }
         }
+        std::vector<PayoutLine> headLines;
+        if (blindInfo_.rewardMoney != 0) headLines.push_back(PayoutLine{"Blind Reward", blindInfo_.rewardMoney});
         if (deckType_ == DeckType::Green) {
+            if (handsLeft_ > 0) headLines.push_back(PayoutLine{std::to_string(handsLeft_) + " Hands left ($2 each)", handsLeft_ * 2});
+            if (discardsLeft_ > 0) headLines.push_back(PayoutLine{std::to_string(discardsLeft_) + " Discards left ($1 each)", discardsLeft_});
             lastPayout_ = blindInfo_.rewardMoney + handsLeft_ * 2 + discardsLeft_ + jokerMoney;
         } else {
             int interestCap = 5;
@@ -1913,8 +1948,13 @@ ScoreBreakdown GameState::playSelectedHand() {
             else if (ownsVoucher(VoucherId::SeedMoney)) interestCap = 10;
             const int baseInterest = std::min(interestCap, std::max(0, money_) / 5);
             const int interest = baseInterest * (1 + countOwnedJokers(JokerId::J_ToTheMoon));
+            if (handsLeft_ > 0) headLines.push_back(PayoutLine{std::to_string(handsLeft_) + " Hands left ($1 each)", handsLeft_});
+            if (interest > 0) {
+                headLines.push_back(PayoutLine{"Interest ($1 per $5, max $" + std::to_string(interestCap) + ")", interest});
+            }
             lastPayout_ = blindInfo_.rewardMoney + handsLeft_ + interest + jokerMoney;
         }
+        lastPayoutLines_.insert(lastPayoutLines_.begin(), headLines.begin(), headLines.end());
         money_ += lastPayout_;
         applyEndOfRoundJokerUpdates();
     } else if (handsLeft_ <= 0) {
@@ -1932,6 +1972,8 @@ ScoreBreakdown GameState::playSelectedHand() {
         if (savedByBones) {
             phase_ = GamePhase::RoundWon;
             lastPayout_ = blindInfo_.rewardMoney;
+            lastPayoutLines_.clear();
+            if (lastPayout_ != 0) lastPayoutLines_.push_back(PayoutLine{"Blind Reward (Saved by Mr. Bones)", lastPayout_});
             money_ += lastPayout_;
             lastMessage_ = "Saved by Mr. Bones!";
             applyEndOfRoundJokerUpdates();
@@ -2278,9 +2320,13 @@ void GameState::restoreFromSnapshot(const Snapshot& snap) {
     lastBreakdown_ = ScoreBreakdown{};
     lastMessage_.clear();
     blindInfo_ = (blindType_ == BlindType::Boss)
-        ? createBlindInfo(ante_, blindType_, currentAnteBoss_)
-        : createBlindInfo(ante_, blindType_);
+        ? createBlindInfo(ante_, blindType_, currentAnteBoss_, static_cast<int>(stake_))
+        : createBlindInfo(ante_, blindType_, static_cast<int>(stake_));
     if (deckType_ == DeckType::Plasma) blindInfo_.targetScore *= 2;
+    if (challenge_ == ChallengeId::TheOmelette || challenge_ == ChallengeId::MadWorld ||
+        (challenge_ == ChallengeId::Cruelty && blindType_ != BlindType::Boss)) {
+        blindInfo_.rewardMoney = 0;
+    }
     if (ownsJoker(JokerId::J_Chicot) && blindInfo_.bossEffect != BossEffect::None) {
         blindInfo_.bossEffect = BossEffect::None;
         blindInfo_.description = "Disabled by Chicot!";

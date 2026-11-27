@@ -110,6 +110,12 @@ struct ChallengeDef {
 
 const ChallengeDef& getChallengeDef(ChallengeId challenge);
 
+// One line of the end-of-round Cash Out breakdown (e.g. "Blind Reward" +$5)
+struct PayoutLine {
+    std::string label;
+    int amount = 0;
+};
+
 enum class SortMode : uint8_t {
     ByRank = 0,
     BySuit
@@ -339,6 +345,7 @@ public:
     int64_t roundScore() const { return roundScore_; }
     int money() const { return money_; }
     int lastRoundPayout() const { return lastPayout_; }
+    const std::vector<PayoutLine>& lastPayoutLines() const { return lastPayoutLines_; }
     int roundNumber() const { return roundNumber_; }
     bool grosMichelExtinct() const { return grosMichelExtinct_; }
     int tarotsUsedThisRun() const { return tarotsUsedThisRun_; }
@@ -424,6 +431,7 @@ private:
     int64_t roundScore_ = 0;
     int money_ = 4;
     int lastPayout_ = 0;
+    std::vector<PayoutLine> lastPayoutLines_;
     int rerollCost_ = 5;
     int freeRerollsLeft_ = 0;
     int handsPlayedThisRoundCount_ = 0;

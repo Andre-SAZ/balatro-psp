@@ -34,6 +34,10 @@ target_compile_options(${PROJECT_NAME} PRIVATE
     -Wextra
 )
 
+target_link_options(${PROJECT_NAME} PRIVATE
+    "-Wl,-T,${CMAKE_SOURCE_DIR}/tools/psp_balatro.ld"
+)
+
 target_link_libraries(${PROJECT_NAME} PRIVATE
     SDL2_image
     SDL2_ttf

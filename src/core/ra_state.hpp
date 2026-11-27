@@ -113,7 +113,7 @@ inline void syncRAState(volatile RAState& ra, const GameState& game, const Profi
     ra.consumableCount = static_cast<uint8_t>(game.consumables().size());
     ra.voucherCount = static_cast<uint8_t>(game.ownedVoucherCount());
     ra.lastHandType = static_cast<uint8_t>(game.lastScoreBreakdown().eval.type);
-    ra.unlockAllFlag = profile.unlockAll ? 1u : 0u;
+    ra.unlockAllFlag = profile.areAchievementsDisabled() ? 1u : 0u;
     ra.ante = game.ante();
     ra.money = game.money();
     ra.deckSize = static_cast<uint32_t>(game.fullDeck().size());

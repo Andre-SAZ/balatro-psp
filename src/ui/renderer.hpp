@@ -7,6 +7,8 @@
 
 #include <SDL2/SDL.h>
 
+#include <array>
+
 namespace balatro::ui {
 
 enum class FocusZone : uint8_t {
@@ -64,7 +66,44 @@ struct LobbyUIState {
     RunSavePreview runSave{};
     PauseUIState pause{};
     RunInfoUIState runInfo{};
+    // Animated Cash Out screen (RoundWon)
+    float cashOutStart = -1.0f;     // animator time when the Cash Out reveal began (-1 = not started)
+    bool cashOutRevealAll = false;  // player pressed X to skip the reveal
+    // Profiles (P1..P3)
+    int profileSlot = 0;            // 0..2
+    bool profileSelectOpen = false;
+    int profileSelectCursor = 0;
+    std::array<ProfileData, 3> slotProfiles{};
+    std::array<RunSavePreview, 3> slotRunSaves{};
+    std::array<bool, 3> slotHasProfile{};
+    // Unlock All confirmation (disables RetroAchievements for this profile)
+    bool confirmUnlockAll = false;
 };
+
+constexpr int kCashOutMaxRows = 7;
+constexpr float kCashOutLineDelay = 0.38f;
+
+inline int cashOutRowCount(const GameState& game) {
+    int n = static_cast<int>(game.lastPayoutLines().size());
+    if (n == 0 && game.lastRoundPayout() != 0) n = 1;
+    return n > kCashOutMaxRows ? kCashOutMaxRows : n;
+}
+
+inline int cashOutRevealedCount(const LobbyUIState& lobby, float now, int total) {
+    if (total <= 0) return 0;
+    if (lobby.cashOutRevealAll) return total;
+    if (lobby.cashOutStart < 0.0f) return 0;
+    const float el = now - lobby.cashOutStart - 0.25f;
+    if (el < 0.0f) return 0;
+    const int r = static_cast<int>(el / kCashOutLineDelay) + 1;
+    return r < total ? r : total;
+}
+
+inline bool cashOutFinished(const LobbyUIState& lobby, float now, int total) {
+    if (total <= 0 || lobby.cashOutRevealAll) return true;
+    if (lobby.cashOutStart < 0.0f) return false;
+    return (now - lobby.cashOutStart - 0.25f) >= static_cast<float>(total) * kCashOutLineDelay;
+}
 
 class GameRenderer {
 public:
@@ -88,10 +127,12 @@ private:
     void drawHandArea(const GameState& game, const UIAnimator& anim, FocusZone focusZone, int cursorIdx);
     void drawDeckPile(const GameState& game);
     void drawShopView(const GameState& game, const UIAnimator& anim, FocusZone focusZone, int cursorIdx);
-    void drawBoosterPackView(const GameState& game, const UIAnimator& anim, int cursorIdx);
+    void drawBoosterPackView(const GameState& game, const UIAnimator& anim, FocusZone focusZone, int cursorIdx);
     void drawTooltipBar(const GameState& game, FocusZone focusZone, int cursorIdx);
     void drawActionBar(const GameState& game, const UIAnimator& anim, FocusZone focusZone);
-    void drawModals(const GameState& game, const UIAnimator& anim);
+    void drawModals(const GameState& game, const UIAnimator& anim, const LobbyUIState& lobby);
+    void drawCashOut(const GameState& game, const UIAnimator& anim, const LobbyUIState& lobby);
+    void drawProfileSelect(const LobbyUIState& lobby);
     void drawEffectsOverlay(const UIAnimator& anim);
     void drawRunInfoModal(const GameState& game, const LobbyUIState& lobby);
     void drawPauseMenu(const GameState& game, const LobbyUIState& lobby);

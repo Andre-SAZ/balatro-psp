@@ -109,7 +109,7 @@ void GameRenderer::drawMainMenu(const UIAnimator& anim, const LobbyUIState& lobb
     const int aceBob = static_cast<int>(std::sin(t * 2.5f + 0.8f) * 2.5f);
 
     // Top-right version badge (authentic Balatro style)
-    assets_.drawText("v1.0.1-PSP", kScreenWidth - 34, 8, {230, 232, 236, 220}, FontSize::Tiny, true);
+    assets_.drawText("v1.1-PSP", kScreenWidth - 34, 8, {230, 232, 236, 220}, FontSize::Tiny, true);
 
     // Balatro Logo centered large + Ace of Spades right in the center of the "A"
     if (SDL_Texture* logo = assets_.logo()) {
@@ -130,17 +130,31 @@ void GameRenderer::drawMainMenu(const UIAnimator& anim, const LobbyUIState& lobb
     }
 
     // Subtle compact stats pill just above the dock
+    const std::string raTag = lobby.profile.areAchievementsDisabled() ? "  |  [Unlock All: No RA]" : "";
     const std::string statsLine =
         "Best Ante: " + std::to_string(lobby.profile.bestAnte) +
         "  |  Wins: " + std::to_string(lobby.profile.totalWins) +
-        "  |  Jokers: " + std::to_string(lobby.profile.discoveredJokerCount()) + "/150";
+        "  |  Jokers: " + std::to_string(lobby.profile.discoveredJokerCount()) + "/150" + raTag;
     assets_.drawText(statsLine, kScreenWidth / 2, 174, {236, 218, 152, 235}, FontSize::Tiny, true);
 
-    // Bottom-left Profile P1 box (authentic Balatro reference)
-    drawPanel(10, 194, 62, 52, {34, 42, 50, 242}, {88, 102, 116, 255});
-    assets_.drawText("Profile", 41, 198, kColWhite, FontSize::Tiny, true);
-    drawPanel(17, 213, 48, 22, {104, 116, 126, 240}, {148, 160, 170, 255});
-    assets_.drawText("P1", 41, 218, kColWhite, FontSize::Small, true);
+    // Bottom-left Profile P1/P2/P3 box (authentic Balatro reference; selectable at menuCursor == -1 or via Triangle)
+    {
+        const bool profSel = (!lobby.optionsOpen && !lobby.githubOpen && !lobby.profileSelectOpen && lobby.menuCursor == -1);
+        const int px = 10;
+        const int py = 194 - (profSel ? 3 : 0);
+        drawPanel(px, py, 62, 52, {34, 42, 50, 242}, profSel ? kColGold : SDL_Color{88, 102, 116, 255});
+        if (profSel) {
+            SDL_Rect r2{px - 2, py - 2, 66, 56};
+            SDL_SetRenderDrawColor(r_, 255, 215, 64, 255);
+            SDL_RenderDrawRect(r_, &r2);
+        }
+        assets_.drawText("Profile", 41, py + 4, profSel ? kColGold : kColWhite, FontSize::Tiny, true);
+        drawPanel(17, py + 19, 48, 22,
+                  profSel ? SDL_Color{128, 144, 158, 250} : SDL_Color{104, 116, 126, 240},
+                  profSel ? kColGold : SDL_Color{148, 160, 170, 255});
+        const std::string slotName = "P" + std::to_string(std::clamp(lobby.profileSlot, 0, 2) + 1);
+        assets_.drawText(slotName, 41, py + 24, kColWhite, FontSize::Small, true);
+    }
 
     // Center Main Dock (authentic Balatro colors: PLAY Blue, OPTIONS Orange, QUIT Red, COLLECTION Green)
     const bool hasSave = lobby.runSave.valid;
@@ -233,12 +247,14 @@ void GameRenderer::drawMainMenu(const UIAnimator& anim, const LobbyUIState& lobb
     }
 
     // Compact footer hints
-    drawButtonIcon(BtnIcon::Left, 76, 253, 13);
-    drawButtonIcon(BtnIcon::Right, 90, 253, 13);
-    assets_.drawText("Select", 106, 255, kColWhite, FontSize::Tiny, false);
-    drawButtonIcon(BtnIcon::Cross, 158, 253, 13);
-    assets_.drawText("Confirm", 174, 255, kColWhite, FontSize::Tiny, false);
-    assets_.drawText("|  SELECT: Mute  |  START: Exit", 232, 255, kColWhite, FontSize::Tiny, false);
+    drawButtonIcon(BtnIcon::Left, 48, 253, 13);
+    drawButtonIcon(BtnIcon::Right, 62, 253, 13);
+    assets_.drawText("Select", 78, 255, kColWhite, FontSize::Tiny, false);
+    drawButtonIcon(BtnIcon::Cross, 126, 253, 13);
+    assets_.drawText("Confirm", 142, 255, kColWhite, FontSize::Tiny, false);
+    drawButtonIcon(BtnIcon::Triangle, 196, 253, 13);
+    assets_.drawText("Profile", 212, 255, kColGold, FontSize::Tiny, false);
+    assets_.drawText("|  SELECT: Mute  |  START: Exit", 262, 255, kColWhite, FontSize::Tiny, false);
 
     // Compact GitHub mini-popup (does NOT cover the whole screen!)
     if (lobby.githubOpen) {
@@ -259,9 +275,86 @@ void GameRenderer::drawMainMenu(const UIAnimator& anim, const LobbyUIState& lobb
                        BtnIcon::Circle, "CLOSE", kColWhite, FontSize::Tiny);
     }
 
+    if (lobby.profileSelectOpen) {
+        drawProfileSelect(lobby);
+    }
+
     if (lobby.optionsOpen) {
         drawOptionsMenu(anim, lobby);
     }
+}
+
+void GameRenderer::drawProfileSelect(const LobbyUIState& lobby) {
+    SDL_Rect bg{0, 0, kScreenWidth, kScreenHeight};
+    SDL_SetRenderDrawColor(r_, 8, 12, 18, 198);
+    SDL_RenderFillRect(r_, &bg);
+
+    const int px = 64;
+    const int py = 20;
+    const int pw = 352;
+    const int ph = 232;
+    drawPanel(px, py, pw, ph, {22, 28, 36, 252}, kColGold);
+
+    assets_.drawText("SELECT PROFILE SLOT", kScreenWidth / 2, py + 8, kColGold, FontSize::Large, true);
+    assets_.drawText("Each profile has its own progression, active run & achievement status",
+                     kScreenWidth / 2, py + 30, kColMuted, FontSize::Tiny, true);
+
+    for (int s = 0; s < 3; ++s) {
+        const int ry = py + 48 + s * 50;
+        const bool sel = (lobby.profileSelectCursor == s);
+        const bool active = (lobby.profileSlot == s);
+        const ProfileData& sp = lobby.slotProfiles[s];
+        const RunSavePreview& sr = lobby.slotRunSaves[s];
+        const bool hasData = lobby.slotHasProfile[s] || sr.valid || sp.totalRuns > 0 || sp.totalWins > 0;
+
+        drawPanel(px + 14, ry, pw - 28, 44,
+                  sel ? SDL_Color{36, 56, 82, 255} : kColSubPanel,
+                  sel ? kColGold : (active ? kColGreen : kColBorder));
+        if (sel) {
+            SDL_Rect hl{px + 13, ry - 1, pw - 26, 46};
+            SDL_SetRenderDrawColor(r_, 255, 215, 64, 255);
+            SDL_RenderDrawRect(r_, &hl);
+        }
+
+        // Left P1/P2/P3 badge
+        drawPanel(px + 22, ry + 8, 42, 28,
+                  active ? SDL_Color{42, 156, 98, 255} : SDL_Color{68, 78, 92, 255},
+                  active ? kColGold : kColBorder);
+        assets_.drawText("P" + std::to_string(s + 1), px + 43, ry + 15, kColWhite, FontSize::Medium, true);
+
+        if (!hasData) {
+            assets_.drawText("Empty Profile Slot", px + 76, ry + 8, kColMuted, FontSize::Small, false);
+            assets_.drawText("Start a clean run (Achievements Active)", px + 76, ry + 25, kColGreen, FontSize::Tiny, false);
+        } else {
+            const std::string topLine =
+                "Wins: " + std::to_string(sp.totalWins) +
+                "  |  Best Ante: " + std::to_string(sp.bestAnte) +
+                "  |  Jokers: " + std::to_string(sp.discoveredJokerCount()) + "/150";
+            assets_.drawText(topLine, px + 76, ry + 7, kColWhite, FontSize::Tiny, false);
+
+            std::string subLine = sr.valid
+                ? ("Active Run: Ante " + std::to_string(sr.ante) + " ($" + std::to_string(sr.money) + ")")
+                : "No active run";
+            assets_.drawText(subLine, px + 76, ry + 24, sr.valid ? kColGold : kColMuted, FontSize::Tiny, false);
+        }
+
+        // Right-side Achievement / Unlock All status pill
+        const bool noRa = sp.areAchievementsDisabled();
+        assets_.drawText(noRa ? "[UNLOCK ALL - NO RA]" : "[RA ELIGIBLE]",
+                         px + pw - 74, ry + 24, noRa ? kColRed : kColGreen, FontSize::Tiny, true);
+    }
+
+    if (lobby.confirmResetProfile) {
+        assets_.drawText("PRESS TRIANGLE AGAIN TO DELETE THIS PROFILE SLOT!",
+                         kScreenWidth / 2, py + ph - 34, kColRed, FontSize::Tiny, true);
+    }
+
+    drawButtonIcon(BtnIcon::Cross, px + 30, py + ph - 18, 13);
+    assets_.drawText("Load Slot", px + 46, py + ph - 16, kColWhite, FontSize::Tiny, false);
+    drawButtonIcon(BtnIcon::Triangle, px + 132, py + ph - 18, 13);
+    assets_.drawText("Delete Slot", px + 148, py + ph - 16, kColRed, FontSize::Tiny, false);
+    drawButtonIcon(BtnIcon::Circle, px + 246, py + ph - 18, 13);
+    assets_.drawText("Close", px + 262, py + ph - 16, kColMuted, FontSize::Tiny, false);
 }
 
 void GameRenderer::drawOptionsMenu(const UIAnimator& anim, const LobbyUIState& lobby) {
@@ -284,7 +377,9 @@ void GameRenderer::drawOptionsMenu(const UIAnimator& anim, const LobbyUIState& l
     const int spdIdx = std::clamp(lobby.pause.speedLevel, 0, 2);
     const std::string musVal = lobby.pause.muted ? "MUTED" : (std::to_string(lobby.pause.musicVolume) + "%");
     const std::string sfxVal = lobby.pause.muted ? "MUTED" : (std::to_string(lobby.pause.sfxVolume) + "%");
-    const std::string unlVal = lobby.profile.unlockAll ? "ON" : "OFF";
+    const std::string unlVal = lobby.confirmUnlockAll
+        ? "CONFIRM? (NO RA)"
+        : (lobby.profile.unlockAll ? "ON (NO RA)" : (lobby.profile.unlockAllUsed ? "OFF (NO RA)" : "OFF"));
     const char* resetLabel = lobby.confirmResetProfile ? "CONFIRM RESET PROFILE?" : "RESET PROFILE";
 
     struct Row {
@@ -474,8 +569,18 @@ void GameRenderer::drawDeckSelect(const UIAnimator& anim, const LobbyUIState& lo
     drawIconButton(302, 214, 114, 24, {184, 52, 48, 255}, {255, 136, 128, 255},
                    BtnIcon::Circle, "BACK", kColWhite, FontSize::Small);
 
-    assets_.drawText(std::string("SELECT: Unlock All [") + (lobby.profile.unlockAll ? "ON" : "OFF") + "]",
-                     kScreenWidth / 2, 244, lobby.profile.unlockAll ? kColGreen : kColMuted, FontSize::Tiny, true);
+    if (lobby.confirmUnlockAll) {
+        assets_.drawText("WARNING: Unlock All permanently disables Achievements on P" +
+                         std::to_string(lobby.profileSlot + 1) + "! Press SELECT again.",
+                         kScreenWidth / 2, 244, kColRed, FontSize::Tiny, true);
+    } else {
+        const std::string uTag = lobby.profile.unlockAll
+            ? "ON (Achievements Disabled)"
+            : (lobby.profile.unlockAllUsed ? "OFF (Achievements Disabled)" : "OFF");
+        assets_.drawText("SELECT: Unlock All [" + uTag + "]  |  Profile P" + std::to_string(lobby.profileSlot + 1),
+                         kScreenWidth / 2, 244,
+                         lobby.profile.areAchievementsDisabled() ? kColGold : kColMuted, FontSize::Tiny, true);
+    }
 
     if (lobby.editingSeed) {
         SDL_Rect dim{0, 0, kScreenWidth, kScreenHeight};
@@ -1324,7 +1429,9 @@ void GameRenderer::drawShopView(const GameState& game, const UIAnimator& anim, F
     drawTooltipBar(game, focusZone, cursorIdx);
 }
 
-void GameRenderer::drawBoosterPackView(const GameState& game, const UIAnimator& anim, int cursorIdx) {
+void GameRenderer::drawBoosterPackView(const GameState& game, const UIAnimator& anim, FocusZone focusZone, int trayCursor) {
+    const bool trayFocus = (focusZone == FocusZone::Jokers || focusZone == FocusZone::Consumables);
+    const int cursorIdx = trayFocus ? -1 : trayCursor;
     const int shx = anim.shakeX();
     const int shy = anim.shakeY();
     const BoosterPackDef& pdef = getBoosterPackDef(game.activePackType());
@@ -1358,6 +1465,11 @@ void GameRenderer::drawBoosterPackView(const GameState& game, const UIAnimator& 
 
     assets_.drawText(std::string(pdef.name) + "  -  Choose " + std::to_string(game.packPicksRemaining()),
                      300 + shx, 78 + shy, kColGold, FontSize::Small, true);
+    if (!game.jokers().empty() || !game.consumables().empty()) {
+        assets_.drawText(trayFocus ? "DOWN: Back to pack  |  TRIANGLE: Sell"
+                                   : "UP: Manage Jokers / Items (sell to free slots)",
+                         300 + shx, 94 + shy, kColMuted, FontSize::Tiny, true);
+    }
 
     const auto& choices = game.packChoices();
     const int n = static_cast<int>(choices.size());
@@ -1393,7 +1505,11 @@ void GameRenderer::drawBoosterPackView(const GameState& game, const UIAnimator& 
         }
     }
 
-    // Focused choice tooltip
+    // Focused choice tooltip (or owned Joker/Item tooltip when managing trays)
+    if (trayFocus) {
+        drawTooltipBar(game, focusZone, trayCursor);
+        return;
+    }
     std::string title;
     std::string desc;
     if (cursorIdx >= 0 && cursorIdx < n) {
@@ -1567,19 +1683,86 @@ void GameRenderer::drawActionBar(const GameState& game, const UIAnimator& anim, 
                    BtnIcon::Circle, "INFO", kColGold, FontSize::Tiny);
 }
 
-void GameRenderer::drawModals(const GameState& game, const UIAnimator& anim) {
+void GameRenderer::drawCashOut(const GameState& game, const UIAnimator& anim, const LobbyUIState& lobby) {
+    // Build (and compress) the Cash Out breakdown rows
+    std::vector<PayoutLine> lines = game.lastPayoutLines();
+    if (lines.empty() && game.lastRoundPayout() != 0) {
+        lines.push_back(PayoutLine{"Cash Out", game.lastRoundPayout()});
+    }
+    if (static_cast<int>(lines.size()) > kCashOutMaxRows) {
+        int rest = 0;
+        const size_t keep = static_cast<size_t>(kCashOutMaxRows - 1);
+        for (size_t i = keep; i < lines.size(); ++i) rest += lines[i].amount;
+        const size_t extra = lines.size() - keep;
+        lines.resize(keep);
+        lines.push_back(PayoutLine{"Other (" + std::to_string(extra) + " sources)", rest});
+    }
+    const int n = static_cast<int>(lines.size());
+    const float now = anim.time();
+    const int revealed = cashOutRevealedCount(lobby, now, n);
+    const bool finished = cashOutFinished(lobby, now, n);
+    const float el = (lobby.cashOutStart < 0.0f) ? 0.0f : (now - lobby.cashOutStart - 0.25f);
+
+    // Dim background + panel
+    SDL_Rect dim{0, 0, kScreenWidth, kScreenHeight};
+    SDL_SetRenderDrawColor(r_, 6, 10, 16, 120);
+    SDL_RenderFillRect(r_, &dim);
+
+    const int px = 140;
+    const int py = 34;
+    const int pw = 320;
+    const int ph = 206;
+    drawPanel(px, py, pw, ph, {24, 34, 44, 250}, kColGold);
+    assets_.drawText("BLIND DEFEATED!", px + pw / 2, py + 6, kColGold, FontSize::Large, true);
+    assets_.drawText(std::string(game.blindInfo().name) + "  -  Score " + std::to_string(game.roundScore()) +
+                     " / " + std::to_string(game.blindInfo().targetScore),
+                     px + pw / 2, py + 30, kColMuted, FontSize::Tiny, true);
+    SDL_SetRenderDrawColor(r_, 88, 102, 116, 255);
+    SDL_RenderDrawLine(r_, px + 12, py + 44, px + pw - 12, py + 44);
+
+    int runningTotal = 0;
+    for (int i = 0; i < n; ++i) {
+        if (i >= revealed) break;
+        float f = 1.0f;
+        if (!lobby.cashOutRevealAll && i == revealed - 1 && !finished) {
+            f = std::clamp((el - static_cast<float>(i) * kCashOutLineDelay) / (kCashOutLineDelay * 0.8f), 0.0f, 1.0f);
+        }
+        const int amount = static_cast<int>(std::lround(static_cast<float>(lines[i].amount) * f));
+        runningTotal += amount;
+        const int ry = py + 50 + i * 17;
+        const int slide = static_cast<int>((1.0f - f) * 24.0f);
+        drawPanel(px + 12 + slide, ry, pw - 24, 15, (i % 2 == 0) ? SDL_Color{32, 44, 56, 235} : SDL_Color{28, 38, 48, 235},
+                  {54, 66, 80, 255});
+        assets_.drawText(lines[i].label, px + 20 + slide, ry + 2, kColWhite, FontSize::Tiny, false);
+        const std::string amt = (lines[i].amount >= 0 ? "+$" : "-$") + std::to_string(std::abs(amount));
+        assets_.drawText(amt, px + pw - 40 + slide, ry + 2, lines[i].amount >= 0 ? kColGold : kColRed, FontSize::Tiny, true);
+    }
+
+    // Total row (counts up as rows reveal)
+    const int total = finished ? game.lastRoundPayout() : runningTotal;
+    const int ty = py + 50 + kCashOutMaxRows * 17 + 2;
+    drawPanel(px + 12, ty, pw - 24, 20, {44, 36, 18, 245}, kColGold);
+    assets_.drawText("TOTAL", px + 22, ty + 4, kColGold, FontSize::Small, false);
+    const float pulse = finished ? 1.0f : (0.85f + 0.15f * std::sin(now * 14.0f));
+    const Uint8 pa = static_cast<Uint8>(255.0f * pulse);
+    assets_.drawText("$" + std::to_string(total), px + pw - 52, ty + 3, {255, 214, 72, pa}, FontSize::Medium, true);
+
+    // Footer button
+    const int by = py + ph - 24;
+    if (finished) {
+        drawIconButton(px + 60, by, pw - 120, 20, {30, 114, 212, 255}, {126, 194, 255, 255},
+                       BtnIcon::Cross, "CASH OUT  +$" + std::to_string(game.lastRoundPayout()), kColWhite, FontSize::Small);
+    } else {
+        drawIconButton(px + 100, by, pw - 200, 20, {52, 60, 72, 255}, kColBorder,
+                       BtnIcon::Cross, "SKIP", kColWhite, FontSize::Tiny);
+    }
+}
+
+void GameRenderer::drawModals(const GameState& game, const UIAnimator& anim, const LobbyUIState& lobby) {
     if (anim.isScoring()) return;
 
     if (game.phase() == GamePhase::RoundWon) {
-        drawPanel(144, 82, 312, 98, {24, 34, 44, 248}, kColGold);
-        assets_.drawText("BLIND DEFEATED!", 300, 90, kColGold, FontSize::Large, true);
-        assets_.drawText("Blind Reward: $" + std::to_string(game.blindInfo().rewardMoney) +
-                         "  |  Hands Left: " + std::to_string(game.handsLeft()),
-                         300, 118, kColWhite, FontSize::Tiny, true);
-        assets_.drawText("Cash Out: +$" + std::to_string(game.lastRoundPayout()),
-                         300, 134, kColGold, FontSize::Medium, true);
-        drawIconButton(204, 156, 192, 20, {30, 114, 212, 255}, {126, 194, 255, 255},
-                       BtnIcon::Cross, "Enter Shop", kColWhite, FontSize::Small);
+        drawCashOut(game, anim, lobby);
     } else if (game.phase() == GamePhase::Victory) {
         drawPanel(134, 68, 332, 132, {24, 34, 44, 250}, kColGold);
         assets_.drawText("YOU WIN!", 300, 76, kColGold, FontSize::Large, true);
@@ -2031,7 +2214,7 @@ void GameRenderer::render(const GameState& game, const UIAnimator& anim,
     if (game.phase() == GamePhase::Shop) {
         drawShopView(game, anim, focusZone, cursorIdx);
     } else if (game.phase() == GamePhase::BoosterPack) {
-        drawBoosterPackView(game, anim, cursorIdx);
+        drawBoosterPackView(game, anim, focusZone, cursorIdx);
     } else {
         drawScoringArea(anim);
         drawHandArea(game, anim, focusZone, cursorIdx);
@@ -2043,7 +2226,7 @@ void GameRenderer::render(const GameState& game, const UIAnimator& anim,
     }
 
     drawActionBar(game, anim, focusZone);
-    drawModals(game, anim);
+    drawModals(game, anim, lobby);
     drawEffectsOverlay(anim);
     if (lobby.runInfo.open) {
         drawRunInfoModal(game, lobby);

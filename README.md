@@ -4,11 +4,11 @@ Native **C++17 + SDL2** reimplementation of **Balatro** for the **Sony PSP** (`4
 
 ## Download & Installation
 Grab the latest ready-to-play release from **[GitHub Releases](https://github.com/Andre-SAZ/balatro-psp/releases/latest)**:
-1. Download `Balatro-PSP-v1.0.1.zip`.
+1. Download `Balatro-PSP-v1.1.zip`.
 2. Extract the `BALATRO_PSP/` folder directly into `ms0:/PSP/GAME/` on your PSP Memory Stick (or open `BALATRO_PSP/EBOOT.PBP` in **PPSSPP**).
 3. Launch **Balatro PSP** from the XMB and play!
 
-> **RetroAchievements developers**: `v1.0.1` exposes a fixed 208-byte static RAM mirror (`g_balatroRAState` at `0x08E29F20` / RA `0x00E29F20`, signature `"BLRA"`, version `2`), including owned Jokers (`ownedJokerIds[20]`), last played hand (`playedCard*[5]`), and held consumables. See [`docs/retroachievements_ram.md`](docs/retroachievements_ram.md) for the complete byte-by-byte map and all 150 Joker IDs.
+> **RetroAchievements developers**: `v1.1+` permanently pins the 208-byte static RAM mirror (`g_balatroRAState` v2) at **`0x08F00000` (RA `0x00F00000`, signature `"BLRA"`)** via `tools/psp_balatro.ld` so its address never changes across future builds. Includes owned Jokers (`ownedJokerIds[20]`), last played hand (`playedCard*[5]`), held consumables, and the permanent `unlockAllFlag` guard. See [`docs/retroachievements_ram.md`](docs/retroachievements_ram.md) for the complete byte-by-byte map and all 150 Joker IDs.
 
 ## Features
 - **Full Poker Engine (`src/core/`)**: All 13 poker hands (`High Card` through `Flush Five`, including Ace-low straights and Royal Flush), authentic Chips × Mult calculation, hand leveling, and Ante 1–8+ Blind scaling.
