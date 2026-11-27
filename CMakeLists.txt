@@ -66,10 +66,19 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     m
 )
 
+set(PBP_EXTRA_ARGS)
+if(EXISTS "${CMAKE_SOURCE_DIR}/assets/xmb/ICON0.PNG")
+    list(APPEND PBP_EXTRA_ARGS ICON_PATH "${CMAKE_SOURCE_DIR}/assets/xmb/ICON0.PNG")
+endif()
+if(EXISTS "${CMAKE_SOURCE_DIR}/assets/xmb/PIC1.PNG")
+    list(APPEND PBP_EXTRA_ARGS BACKGROUND_PATH "${CMAKE_SOURCE_DIR}/assets/xmb/PIC1.PNG")
+endif()
+
 create_pbp_file(
     TARGET ${PROJECT_NAME}
     TITLE "Balatro PSP"
-    VERSION "00.07"
+    VERSION "00.09"
+    ${PBP_EXTRA_ARGS}
 )
 
 # Copy resized PSP assets next to EBOOT.PBP

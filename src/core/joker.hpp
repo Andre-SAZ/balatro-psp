@@ -23,12 +23,18 @@ struct JokerInstance {
     int32_t xMultHundredths = 100; // 100 = X1.00 (Constellation, Hologram, Vampire, Madness, Campfire, Obelisk, Glass, LuckyCat, HitTheRoad, Canio, Yorick, Ramen starts 200)
     int32_t counter = 0;           // Loyalty Card (5), Yorick (23), Turtle Bean (5), Rocket (1), Seltzer (10), Invisible (0)
     int32_t extraSellValue = 0;    // Egg (+$3/round), Gift Card (+$1/round)
-    int32_t targetSuitOrRank = 0;  // Castle/Ancient suit, Mail rank, Todo List hand
+    int32_t targetSuitOrRank = 0;  // Castle/Ancient suit, Mail rank, Todo List hand, Idol card
+
+    // Stake stickers (Black/Orange/Gold Stake)
+    bool eternal = false;          // Cannot be sold or destroyed
+    int8_t perishableRounds = -1;  // -1 = not perishable, 1..5 = rounds left, 0 = perished (debuffed)
+    bool rental = false;           // Costs $1 in Shop, -$3 at end of round
 
     JokerInstance(JokerId id_ = JokerId::Joker, Edition edition_ = Edition::Base);
 
     const JokerDef& def() const;
     int sellValue() const;
+    bool isPerished() const { return perishableRounds == 0; }
 };
 
 int editionExtraCost(Edition edition);

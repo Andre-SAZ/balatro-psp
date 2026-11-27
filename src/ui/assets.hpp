@@ -39,6 +39,11 @@ public:
     SDL_Texture* jokers0() const { return texJokers0_; }
     SDL_Texture* jokers1() const { return texJokers1_; }
     SDL_Texture* tarots() const { return texTarots_; }
+    SDL_Texture* vouchers() const { return texVouchers_; }
+    SDL_Texture* boosters() const { return texBoosters_; }
+    SDL_Texture* tags() const { return texTags_; }
+    SDL_Texture* stickers() const { return texStickers_; }
+    SDL_Texture* buttons() const { return texButtons_; }
     SDL_Texture* shopSign() const { return texShopSign_; }
     SDL_Texture* logo() const { return texLogo_; }
     SDL_Texture* blindChips() const { return texBlindChips_; }
@@ -47,6 +52,9 @@ public:
 
     void drawText(const std::string& text, int x, int y, SDL_Color color,
                   FontSize size = FontSize::Small, bool centered = false, bool shadow = true);
+    void drawTextWrapped(const std::string& text, int x, int y, int maxWidth, SDL_Color color,
+                         FontSize size = FontSize::Small, bool centered = false, bool shadow = true,
+                         int maxLines = 3);
     void clearTextCache();
 
 private:
@@ -59,6 +67,11 @@ private:
     SDL_Texture* texJokers0_ = nullptr;
     SDL_Texture* texJokers1_ = nullptr;
     SDL_Texture* texTarots_ = nullptr;
+    SDL_Texture* texVouchers_ = nullptr;
+    SDL_Texture* texBoosters_ = nullptr;
+    SDL_Texture* texTags_ = nullptr;
+    SDL_Texture* texStickers_ = nullptr;
+    SDL_Texture* texButtons_ = nullptr;
     SDL_Texture* texShopSign_ = nullptr;
     SDL_Texture* texLogo_ = nullptr;
     SDL_Texture* texBlindChips_ = nullptr;

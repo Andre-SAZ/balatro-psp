@@ -30,15 +30,12 @@ bool AudioManager::init() {
 
     for (size_t i = 0; i < chunks_.size(); ++i) {
         chunks_[i] = Mix_LoadWAV(kSfxPaths[i]);
-        if (chunks_[i]) {
-            Mix_VolumeChunk(chunks_[i], 92);
-        }
     }
 
     music_ = Mix_LoadMUS("assets/sounds/music1.ogg");
-    Mix_VolumeMusic(48);
 
     initialized_ = true;
+    applyVolumes();
     return true;
 }
 
@@ -69,23 +66,47 @@ void AudioManager::startMusic() {
     if (!Mix_PlayingMusic()) {
         Mix_PlayMusic(music_, -1);
     }
-    if (muted_) {
-        Mix_VolumeMusic(0);
-    }
+    applyVolumes();
 }
 
 void AudioManager::play(Sfx sfx) {
-    if (!initialized_ || muted_) return;
+    if (!initialized_ || muted_ || sfxVolume_ <= 0) return;
     const size_t idx = static_cast<size_t>(sfx);
     if (idx < chunks_.size() && chunks_[idx]) {
         Mix_PlayChannel(-1, chunks_[idx], 0);
     }
 }
 
+void AudioManager::applyVolumes() {
+    if (!initialized_) return;
+    const int musVol = muted_ ? 0 : (musicVolume_ * MIX_MAX_VOLUME) / 100;
+    const int sfxVol = muted_ ? 0 : (sfxVolume_ * MIX_MAX_VOLUME) / 100;
+    Mix_VolumeMusic(musVol);
+    for (auto* c : chunks_) {
+        if (c) Mix_VolumeChunk(c, sfxVol);
+    }
+}
+
 void AudioManager::toggleMute() {
     if (!initialized_) return;
     muted_ = !muted_;
-    Mix_VolumeMusic(muted_ ? 0 : 48);
+    applyVolumes();
+}
+
+void AudioManager::setMusicVolume(int percent) {
+    if (percent < 0) percent = 0;
+    if (percent > 100) percent = 100;
+    musicVolume_ = percent;
+    if (musicVolume_ > 0) muted_ = false;
+    applyVolumes();
+}
+
+void AudioManager::setSfxVolume(int percent) {
+    if (percent < 0) percent = 0;
+    if (percent > 100) percent = 100;
+    sfxVolume_ = percent;
+    if (sfxVolume_ > 0) muted_ = false;
+    applyVolumes();
 }
 
 } // namespace balatro::ui

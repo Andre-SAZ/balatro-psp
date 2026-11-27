@@ -119,6 +119,7 @@ void evalSingleHandJoker(int sourceIdx, int emitterIdx, const std::vector<JokerI
     if (sourceIdx < 0 || sourceIdx >= static_cast<int>(jokers.size())) return;
 
     const JokerInstance& j = jokers[sourceIdx];
+    if (j.isPerished()) return;
     const JokerId id = j.id;
 
     // Blueprint copies Joker to its right; Brainstorm copies leftmost Joker (including live state!)
@@ -260,18 +261,18 @@ void evalSingleHandJoker(int sourceIdx, int emitterIdx, const std::vector<JokerI
         case JokerId::J_Misprint:       dMult = 12; break;
         case JokerId::J_GrosMichel:     dMult = 15; break;
         case JokerId::J_Cavendish:      mNum = 3; mDen = 1; break;
-        case JokerId::J_Popcorn:        dMult = std::max(0, j.bonusMult); break;
-        case JokerId::J_IceCream:       dChips = std::max(0, j.bonusChips); break;
-        case JokerId::J_GreenJoker:     dMult = std::max(0, j.bonusMult); break;
-        case JokerId::J_Square:         dChips = std::max(0, j.bonusChips); break;
-        case JokerId::J_Runner:         dChips = std::max(0, j.bonusChips); break;
-        case JokerId::J_Trousers:       dMult = std::max(0, j.bonusMult); break;
-        case JokerId::J_Wee:            dChips = std::max(0, j.bonusChips); break;
-        case JokerId::J_RideTheBus:     dMult = std::max(0, j.bonusMult); break;
-        case JokerId::J_Castle:         dChips = std::max(0, j.bonusChips); break;
-        case JokerId::J_Flash:          dMult = std::max(0, j.bonusMult); break;
-        case JokerId::J_RedCard:        dMult = std::max(0, j.bonusMult); break;
-        case JokerId::J_Ceremonial:     dMult = std::max(0, j.bonusMult); break;
+        case JokerId::J_Popcorn:        dMult = std::max<int32_t>(0, j.bonusMult); break;
+        case JokerId::J_IceCream:       dChips = std::max<int32_t>(0, j.bonusChips); break;
+        case JokerId::J_GreenJoker:     dMult = std::max<int32_t>(0, j.bonusMult); break;
+        case JokerId::J_Square:         dChips = std::max<int32_t>(0, j.bonusChips); break;
+        case JokerId::J_Runner:         dChips = std::max<int32_t>(0, j.bonusChips); break;
+        case JokerId::J_Trousers:       dMult = std::max<int32_t>(0, j.bonusMult); break;
+        case JokerId::J_Wee:            dChips = std::max<int32_t>(0, j.bonusChips); break;
+        case JokerId::J_RideTheBus:     dMult = std::max<int32_t>(0, j.bonusMult); break;
+        case JokerId::J_Castle:         dChips = std::max<int32_t>(0, j.bonusChips); break;
+        case JokerId::J_Flash:          dMult = std::max<int32_t>(0, j.bonusMult); break;
+        case JokerId::J_RedCard:        dMult = std::max<int32_t>(0, j.bonusMult); break;
+        case JokerId::J_Ceremonial:     dMult = std::max<int32_t>(0, j.bonusMult); break;
         case JokerId::J_Ramen:          setRationalXMult(j.xMultHundredths, mNum, mDen); break;
         case JokerId::J_Constellation:  setRationalXMult(j.xMultHundredths, mNum, mDen); break;
         case JokerId::J_Hologram:       setRationalXMult(j.xMultHundredths, mNum, mDen); break;
@@ -391,28 +392,15 @@ void evalSingleHandJoker(int sourceIdx, int emitterIdx, const std::vector<JokerI
             }
             break;
         }
-        case JokerId::J_Chicot:         dMult = 10; break; // Also disables Boss Blind in GameState!
-
-        default: {
-            // Parameter-driven authentic fallback so all 150 Jokers contribute meaningfully
-            const JokerDef& def = getJokerDef(id);
-            if (def.paramXMult > 1.05f) {
-                mNum = static_cast<int>(std::round(def.paramXMult * 2.0f));
-                mDen = 2;
-                if (mNum % 2 == 0) { mNum /= 2; mDen = 1; }
-            } else if (def.paramMult > 0) {
-                dMult = def.paramMult;
-            } else if (def.paramChips > 0) {
-                dChips = def.paramChips;
-            } else {
-                // Utility/Economy jokers still grant a modest rarity-scaled boost when scored
-                if (def.rarity >= 4)      { mNum = 3; mDen = 1; }
-                else if (def.rarity == 3) { mNum = 2; mDen = 1; }
-                else if (def.rarity == 2) { dMult = 8; }
-                else                      { dMult = 4; }
-            }
+        case JokerId::J_Chicot:
+        case JokerId::J_SixthSense:
+        case JokerId::J_Seance:
+        case JokerId::J_Hallucination:
+        case JokerId::J_DietCola:
+        case JokerId::J_Idol:
+        default:
+            // All 150 Jokers have explicit scoring, held-in-hand, retrigger, or passive/utility hooks
             break;
-        }
     }
 
     pushEvent(outEvents, emitterIdx, -1, dChips, dMult, mNum, mDen, chips, mult);
@@ -580,6 +568,7 @@ void applyJokerCardHooks(const std::vector<JokerInstance>& jokers,
         const int targetIdx = resolveCopiedJokerIndex(jokers, i);
         if (targetIdx < 0) continue;
         const JokerInstance& target = jokers[targetIdx];
+        if (jokers[i].isPerished() || target.isPerished()) continue;
         const JokerId id = target.id;
         int dChips = 0;
         int dMult = 0;
@@ -631,6 +620,18 @@ void applyJokerCardHooks(const std::vector<JokerInstance>& jokers,
                     target.targetSuitOrRank >= 0 && target.targetSuitOrRank < 4 ? target.targetSuitOrRank : 0);
                 if (cardMatchesSuit(scoredCard, targetSuit, smeared)) {
                     mNum = 3; mDen = 2;
+                }
+                break;
+            }
+            case JokerId::J_Idol: {
+                const int code = (target.targetSuitOrRank >= 0 && target.targetSuitOrRank < 52)
+                                     ? target.targetSuitOrRank : 0;
+                const Suit targetSuit = static_cast<Suit>(code / 13);
+                const Rank targetRank = static_cast<Rank>(code % 13);
+                if (scoredCard.enhancement != Enhancement::Stone &&
+                    scoredCard.rank == targetRank &&
+                    cardMatchesSuit(scoredCard, targetSuit, smeared)) {
+                    mNum = 2; mDen = 1;
                 }
                 break;
             }

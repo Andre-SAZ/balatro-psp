@@ -2,6 +2,7 @@
 
 #include <SDL2/SDL_image.h>
 #include <cstdio>
+#include <vector>
 
 namespace balatro::ui {
 
@@ -26,6 +27,11 @@ bool Assets::load(SDL_Renderer* renderer) {
     texJokers0_ = loadTexture("assets/textures/jokers_0.png");
     texJokers1_ = loadTexture("assets/textures/jokers_1.png");
     texTarots_ = loadTexture("assets/textures/tarots.png");
+    texVouchers_ = loadTexture("assets/textures/vouchers.png");
+    texBoosters_ = loadTexture("assets/textures/boosters.png");
+    texTags_ = loadTexture("assets/textures/tags.png");
+    texStickers_ = loadTexture("assets/textures/stickers.png");
+    texButtons_ = loadTexture("assets/textures/buttons.png");
     texShopSign_ = loadTexture("assets/textures/shop_sign.png");
     texLogo_ = loadTexture("assets/textures/logo.png");
     texBlindChips_ = loadTexture("assets/textures/blind_chips.png");
@@ -54,6 +60,11 @@ void Assets::unload() {
     destroyTex(texJokers0_);
     destroyTex(texJokers1_);
     destroyTex(texTarots_);
+    destroyTex(texVouchers_);
+    destroyTex(texBoosters_);
+    destroyTex(texTags_);
+    destroyTex(texStickers_);
+    destroyTex(texButtons_);
     destroyTex(texShopSign_);
     destroyTex(texLogo_);
     destroyTex(texBlindChips_);
@@ -126,6 +137,59 @@ void Assets::drawText(const std::string& text, int x, int y, SDL_Color color,
             SDL_Rect dst{centered ? (x - ct->w / 2) : x, y, ct->w, ct->h};
             SDL_RenderCopy(renderer_, ct->tex, nullptr, &dst);
         }
+    }
+}
+
+void Assets::drawTextWrapped(const std::string& text, int x, int y, int maxWidth, SDL_Color color,
+                             FontSize size, bool centered, bool shadow, int maxLines) {
+    TTF_Font* font = getFont(size);
+    if (!font || text.empty() || !renderer_ || maxWidth <= 8 || maxLines <= 0) return;
+
+    int lineH = TTF_FontHeight(font);
+    if (lineH < 10) lineH = 12;
+
+    std::vector<std::string> lines;
+    std::string cur;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        while (pos < text.size() && text[pos] == ' ') ++pos;
+        if (pos >= text.size()) break;
+        size_t next = text.find(' ', pos);
+        if (next == std::string::npos) next = text.size();
+        const std::string word = text.substr(pos, next - pos);
+        pos = next;
+
+        const std::string candidate = cur.empty() ? word : (cur + " " + word);
+        int tw = 0, th = 0;
+        TTF_SizeUTF8(font, candidate.c_str(), &tw, &th);
+        if (tw <= maxWidth || cur.empty()) {
+            cur = candidate;
+        } else {
+            lines.push_back(cur);
+            cur = word;
+            if (static_cast<int>(lines.size()) >= maxLines - 1) {
+                // Gather remaining words on last line
+                if (pos < text.size()) {
+                    std::string rest = cur + text.substr(pos);
+                    int rw = 0;
+                    TTF_SizeUTF8(font, rest.c_str(), &rw, &th);
+                    while (rw > maxWidth && rest.size() > 4) {
+                        rest.pop_back();
+                        TTF_SizeUTF8(font, (rest + "...").c_str(), &rw, &th);
+                    }
+                    if (rest.size() < (cur.size() + text.size() - pos)) rest += "...";
+                    cur = rest;
+                }
+                break;
+            }
+        }
+    }
+    if (!cur.empty() && static_cast<int>(lines.size()) < maxLines) {
+        lines.push_back(cur);
+    }
+
+    for (size_t i = 0; i < lines.size(); ++i) {
+        drawText(lines[i], x, y + static_cast<int>(i) * (lineH + 1), color, size, centered, shadow);
     }
 }
 

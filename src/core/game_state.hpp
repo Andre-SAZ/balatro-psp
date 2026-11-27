@@ -21,6 +21,7 @@ enum class GamePhase : uint8_t {
     Playing,
     RoundWon,
     Shop,
+    BoosterPack,
     GameOver
 };
 
@@ -53,6 +54,51 @@ struct DeckDef {
 
 const DeckDef& getDeckDef(DeckType type);
 
+enum class StakeId : uint8_t {
+    White = 0,
+    Red,
+    Green,
+    Black,
+    Blue,
+    Purple,
+    Orange,
+    Gold,
+    Count
+};
+
+struct StakeDef {
+    StakeId id;
+    const char* name;
+    const char* description;
+    int chipCol; // In chips.png (5x2 grid, 20x20)
+    int chipRow;
+};
+
+const StakeDef& getStakeDef(StakeId stake);
+
+enum class ChallengeId : uint8_t {
+    None = 0,
+    TheOmelette,       // Start with 5 Eggs, no Blind rewards or interest
+    FifteenMinuteCity, // Start with Eternal Ride the Bus + Shortcut
+    RichGetRicher,     // Start with $100 + Seed Money + Money Tree + Eternal Bull
+    OnAKnifeEdge,      // Start with Eternal Ceremonial Dagger, Green Stake scaling
+    XRayVision,        // 1 in 4 cards drawn face down
+    MadWorld,          // Start with Eternal Madness + Pareidolia + Business Card
+    LuxuryTax,         // Hand size -1 per $5 held (starts at 10 hand size)
+    NonPerishable,     // All Jokers are Eternal, start with $10
+    Fragile,           // Entire 52-card deck is Glass cards
+    Jokerless,         // 0 Joker slots, no Jokers in Shop
+    Count
+};
+
+struct ChallengeDef {
+    ChallengeId id;
+    const char* name;
+    const char* description;
+};
+
+const ChallengeDef& getChallengeDef(ChallengeId challenge);
+
 enum class SortMode : uint8_t {
     ByRank = 0,
     BySuit
@@ -67,9 +113,35 @@ struct ShopOffer {
     Type type = Type::Joker;
     JokerId jokerId = JokerId::Joker;
     Edition edition = Edition::Base;
+    bool eternal = false;
+    bool perishable = false;
+    bool rental = false;
     ConsumableId consumableId = ConsumableId::Pluto;
     int price = 0;
     bool sold = false;
+};
+
+struct BoosterPackOffer {
+    BoosterPackType type = BoosterPackType::Arcana;
+    int price = 4;
+    bool sold = false;
+};
+
+struct PackChoice {
+    enum class Kind : uint8_t {
+        Consumable = 0,
+        Joker,
+        PlayingCard
+    };
+    Kind kind = Kind::Consumable;
+    ConsumableId consumableId = ConsumableId::Pluto;
+    JokerId jokerId = JokerId::Joker;
+    Edition edition = Edition::Base;
+    bool eternal = false;
+    bool perishable = false;
+    bool rental = false;
+    Card card{};
+    bool picked = false;
 };
 
 class GameState {
@@ -82,7 +154,8 @@ public:
 
     void setPhase(GamePhase phase) { phase_ = phase; }
 
-    void startNewRun(uint32_t seed, DeckType deck = DeckType::Red, bool goToBlindSelect = false);
+    void startNewRun(uint32_t seed, DeckType deck = DeckType::Red, bool goToBlindSelect = false,
+                     StakeId stake = StakeId::White, ChallengeId challenge = ChallengeId::None);
     void startBlind(int ante, BlindType type);
     void startBlind(int ante, BlindType type, BossEffect forcedBoss);
     void openBlindSelectForNext();
@@ -109,14 +182,22 @@ public:
 
     void upgradeHandLevel(HandType type, int delta = 1);
 
-    // Shop, Joker, and Consumable actions
+    // Shop, Voucher, Booster Pack, Joker, and Consumable actions
     bool buyShopOffer(int offerIdx);
+    bool buyShopVoucher();
+    bool buyBoosterPack(int packIdx);
+    bool pickPackChoice(int choiceIdx);
+    void skipBoosterPack();
     bool rerollShop();
     bool sellJoker(int jokerIdx);
     bool moveJokerLeft(int jokerIdx);
     bool moveJokerRight(int jokerIdx);
     bool sellConsumable(int consIdx);
     bool useConsumable(int consIdx);
+
+    bool ownsVoucher(VoucherId id) const;
+    int ownedVoucherCount() const;
+    int shopVoucherPrice() const;
 
     bool addJoker(JokerId id, Edition edition = Edition::Base);
     bool addConsumable(ConsumableId id);
@@ -170,6 +251,22 @@ public:
         int forcedSelectedCardId = -1;
         bool verdantLeafCleared = false;
         std::vector<int> playedCardIdsThisAnte;
+
+        // Vouchers & Booster Packs
+        uint32_t ownedVouchersMask = 0;
+        bool hasShopVoucher = true;
+        VoucherId shopVoucherId = VoucherId::Overstock;
+        bool shopVoucherSold = false;
+        std::vector<BoosterPackOffer> shopPacks;
+
+        // Skip Tags
+        SkipTagId smallBlindTag = SkipTagId::Investment;
+        SkipTagId bigBlindTag = SkipTagId::Charm;
+        std::vector<SkipTagId> pendingTags;
+
+        // Stakes & Challenges
+        StakeId stake = StakeId::White;
+        ChallengeId challenge = ChallengeId::None;
     };
 
     void restoreFromSnapshot(const Snapshot& snap);
@@ -187,6 +284,17 @@ public:
     const std::vector<JokerInstance>& jokers() const { return jokers_; }
     const std::vector<ConsumableId>& consumables() const { return consumables_; }
     const std::vector<ShopOffer>& shopOffers() const { return shopOffers_; }
+    const std::vector<BoosterPackOffer>& shopPacks() const { return shopPacks_; }
+    bool hasShopVoucher() const { return hasShopVoucher_; }
+    VoucherId shopVoucherId() const { return shopVoucherId_; }
+    bool shopVoucherSold() const { return shopVoucherSold_; }
+    uint32_t ownedVouchersMask() const { return ownedVouchersMask_; }
+    BoosterPackType activePackType() const { return activePackType_; }
+    int packPicksRemaining() const { return packPicksRemaining_; }
+    const std::vector<PackChoice>& packChoices() const { return packChoices_; }
+    SkipTagId smallBlindTag() const { return smallBlindTag_; }
+    SkipTagId bigBlindTag() const { return bigBlindTag_; }
+    const std::vector<SkipTagId>& pendingTags() const { return pendingTags_; }
     int rerollCost() const { return freeRerollsLeft_ > 0 ? 0 : rerollCost_; }
     int freeRerollsLeft() const { return freeRerollsLeft_; }
     int minAllowedMoney() const;
@@ -194,6 +302,8 @@ public:
 
     GamePhase phase() const { return phase_; }
     DeckType deckType() const { return deckType_; }
+    StakeId stake() const { return stake_; }
+    ChallengeId challenge() const { return challenge_; }
     SortMode sortMode() const { return sortMode_; }
     int ante() const { return ante_; }
     BlindType blindType() const { return blindType_; }
@@ -226,7 +336,17 @@ private:
     void buildStandardDeck();
     void drawUpToHandSize();
     void drawFixedCards(int count);
+    bool rollDrawFaceDown(const Card& card);
     void populateShopOffers();
+    void populateShopPacks();
+    void rollVoucherForCurrentAnte();
+    void rollTagsForCurrentAnte();
+    void applySkipTag(SkipTagId tag);
+    int applyShopDiscount(int basePrice) const;
+    int baseRerollCost() const;
+    HandType mostPlayedHandType() const;
+    Edition rollCardEdition(int extraMult = 1);
+    void openBoosterPack(BoosterPackType type, GamePhase returnPhase = GamePhase::Shop);
     void rollBossForCurrentAnte();
     void disableCurrentBossBlind(const char* reason);
     void refreshCeruleanBellSelection();
@@ -238,6 +358,8 @@ private:
     bool isPlanetUnlocked(ConsumableId id) const;
     ConsumableId rollRandomPlanet();
     ConsumableId rollRandomTarot();
+    ConsumableId rollRandomSpectral(bool includeRare = false);
+    JokerId rollWeightedShopJoker(const std::vector<JokerId>& exclude);
     JokerScoringContext buildJokerScoringContext(HandType playedType,
                                                  bool isPreview,
                                                  const std::vector<Card>* heldCards) const;
@@ -299,6 +421,24 @@ private:
     int forcedSelectedCardId_ = -1;
     bool verdantLeafCleared_ = false;
     std::vector<int> playedCardIdsThisAnte_;
+
+    uint32_t ownedVouchersMask_ = 0;
+    bool hasShopVoucher_ = true;
+    VoucherId shopVoucherId_ = VoucherId::Overstock;
+    bool shopVoucherSold_ = false;
+    std::vector<BoosterPackOffer> shopPacks_;
+    BoosterPackType activePackType_ = BoosterPackType::Arcana;
+    int packPicksRemaining_ = 0;
+    std::vector<PackChoice> packChoices_;
+    GamePhase packReturnPhase_ = GamePhase::Shop;
+
+    SkipTagId smallBlindTag_ = SkipTagId::Investment;
+    SkipTagId bigBlindTag_ = SkipTagId::Charm;
+    std::vector<SkipTagId> pendingTags_;
+    int roundBonusHandSize_ = 0;
+
+    StakeId stake_ = StakeId::White;
+    ChallengeId challenge_ = ChallengeId::None;
 };
 
 } // namespace balatro

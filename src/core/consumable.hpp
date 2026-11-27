@@ -9,7 +9,8 @@ namespace balatro {
 
 enum class ConsumableKind : uint8_t {
     Planet = 0,
-    Tarot = 1
+    Tarot = 1,
+    Spectral = 2
 };
 
 enum class ConsumableId : uint8_t {
@@ -50,6 +51,26 @@ enum class ConsumableId : uint8_t {
     TheSun,         // Convert up to 3 selected cards to Hearts
     Judgement,      // Create a random Joker card
     TheWorld,       // Convert up to 3 selected cards to Spades
+
+    // Spectrals (all 18)
+    Familiar,       // Destroy 1 random card in hand, add 3 random Enhanced face cards
+    Grim,           // Destroy 1 random card in hand, add 2 random Enhanced Aces
+    Incantation,    // Destroy 1 random card in hand, add 4 random Enhanced numbered cards
+    Talisman,       // Add Gold Seal to 1 selected card
+    Aura,           // Add Foil, Holo, or Polychrome to 1 selected card
+    Wraith,         // Create a random Rare Joker, set money to $0
+    Sigil,          // Convert all cards in hand to a single random Suit
+    Ouija,          // Convert all cards in hand to a single random Rank, -1 hand size
+    Ectoplasm,      // Add Negative to a random Joker, -1 hand size
+    Immolate,       // Destroy 5 random cards in hand, gain $20
+    Ankh,           // Create a copy of a random Joker, destroy all other Jokers
+    DejaVu,         // Add Red Seal to 1 selected card
+    Hex,            // Add Polychrome to a random Joker, destroy all other Jokers
+    Trance,         // Add Blue Seal to 1 selected card
+    Medium,         // Add Purple Seal to 1 selected card
+    Cryptid,        // Create 2 copies of 1 selected card in hand
+    TheSoul,        // Create a Legendary Joker
+    BlackHole,      // Upgrade every poker hand by 1 level
     Count
 };
 
@@ -73,5 +94,123 @@ int planetStartIndex();
 int planetCount();
 int tarotStartIndex();
 int tarotCount();
+int spectralStartIndex();
+int spectralCount();
+
+enum class VoucherId : uint8_t {
+    Overstock = 0,     // +1 shop offer slot
+    OverstockPlus,     // +1 additional shop offer slot
+    ClearanceSale,     // 25% off shop prices
+    Liquidation,       // 50% off shop prices
+    Hone,              // 2x Foil/Holo/Poly rate
+    GlowUp,            // 4x Foil/Holo/Poly rate
+    RerollSurplus,     // Rerolls cost $2 less
+    RerollGlut,        // Rerolls cost $4 less total
+    CrystalBall,       // +1 consumable slot
+    OmenGlobe,         // +1 choice in Arcana Packs
+    Grabber,           // +1 hand per round
+    NachoTong,         // +1 additional hand per round
+    Wasteful,          // +1 discard per round
+    Recyclomancy,      // +1 additional discard per round
+    SeedMoney,         // Interest cap $10
+    MoneyTree,         // Interest cap $20
+    PaintBrush,        // +1 hand size
+    Palette,           // +1 additional hand size
+    Telescope,         // Celestial Packs guarantee most-played hand Planet
+    Observatory,       // Planets used give +1 extra level for most-played hand
+    Hieroglyph,        // -1 Ante, -1 hand per round
+    Petroglyph,        // -1 Ante, -1 discard per round
+    Blank,             // Does nothing? Unlocks Antimatter
+    Antimatter,        // +1 Joker slot
+    Count
+};
+
+struct VoucherDef {
+    VoucherId id;
+    const char* name;
+    const char* description;
+    int cost;
+    int spriteCol; // In vouchers.png (9x4 grid)
+    int spriteRow;
+    bool hasPrerequisite;
+    VoucherId prerequisite;
+};
+
+const VoucherDef& getVoucherDef(VoucherId id);
+
+enum class BoosterPackType : uint8_t {
+    Arcana = 0,
+    JumboArcana,
+    MegaArcana,
+    Celestial,
+    JumboCelestial,
+    MegaCelestial,
+    Standard,
+    JumboStandard,
+    MegaStandard,
+    Buffoon,
+    JumboBuffoon,
+    MegaBuffoon,
+    Spectral,
+    JumboSpectral,
+    MegaSpectral,
+    Count
+};
+
+enum class BoosterPackFamily : uint8_t {
+    Arcana = 0,
+    Celestial,
+    Standard,
+    Buffoon,
+    Spectral
+};
+
+struct BoosterPackDef {
+    BoosterPackType type;
+    BoosterPackFamily family;
+    const char* name;
+    const char* description;
+    int cost;
+    int cardCount;
+    int pickCount;
+    int spriteCol; // In boosters.png (4x9 grid)
+    int spriteRow;
+};
+
+const BoosterPackDef& getBoosterPackDef(BoosterPackType type);
+
+enum class SkipTagId : uint8_t {
+    Uncommon = 0,   // Shop has a free Uncommon Joker
+    Rare,           // Shop has a free Rare Joker
+    Negative,       // Next shop Joker is Negative & free
+    Foil,           // Next shop Joker is Foil & free
+    Holographic,    // Next shop Joker is Holographic & free
+    Polychrome,     // Next shop Joker is Polychrome & free
+    Coupon,         // Initial cards & packs in next shop are $0
+    Double,         // Copies your next selected Tag
+    Investment,     // Gain $25 after defeating Boss Blind
+    TopUp,          // Create up to 2 Common Jokers (if room)
+    Juggle,         // +3 hand size next round
+    Boss,           // Rerolls this Ante's Boss Blind
+    Charm,          // Gives a free Mega Arcana Pack
+    Meteor,         // Gives a free Mega Celestial Pack
+    Standard,       // Gives a free Mega Standard Pack
+    Buffoon,        // Gives a free Mega Buffoon Pack
+    Orbital,        // Upgrades a random Poker Hand by +3 levels
+    Speed,          // Gives $5 per skipped Blind this run
+    Economy,        // Doubles your money (max +$40)
+    D6,             // Rerolls in next shop start at $0
+    Count
+};
+
+struct SkipTagDef {
+    SkipTagId id;
+    const char* name;
+    const char* shortDesc;
+    int spriteCol; // In tags.png (6x5 grid, 24x24)
+    int spriteRow;
+};
+
+const SkipTagDef& getSkipTagDef(SkipTagId id);
 
 } // namespace balatro

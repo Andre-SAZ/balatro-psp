@@ -16,6 +16,32 @@ const SDL_Color kColGreen{96, 218, 134, 255};
 const SDL_Color kColPanel{28, 34, 42, 245};
 const SDL_Color kColSubPanel{20, 24, 30, 255};
 const SDL_Color kColBorder{72, 84, 98, 255};
+
+const char* editionTag(Edition ed) {
+    switch (ed) {
+        case Edition::Foil:        return " [Foil]";
+        case Edition::Holographic: return " [Holo]";
+        case Edition::Polychrome:  return " [Poly]";
+        case Edition::Negative:    return " [Neg]";
+        default:                   return "";
+    }
+}
+
+std::string formatJokerScaling(const JokerInstance& j) {
+    std::string out;
+    if (j.bonusChips != 0) {
+        out += " [+" + std::to_string(j.bonusChips) + " Chips]";
+    }
+    if (j.bonusMult != 0) {
+        out += " [+" + std::to_string(j.bonusMult) + " Mult]";
+    }
+    if (j.xMultHundredths != 100) {
+        const int whole = j.xMultHundredths / 100;
+        const int frac = std::abs(j.xMultHundredths % 100);
+        out += " [X" + std::to_string(whole) + "." + (frac < 10 ? "0" : "") + std::to_string(frac) + "]";
+    }
+    return out;
+}
 } // namespace
 
 GameRenderer::GameRenderer(SDL_Renderer* sdl, Assets& assets)
@@ -27,6 +53,27 @@ void GameRenderer::drawPanel(int x, int y, int w, int h, SDL_Color fill, SDL_Col
     SDL_RenderFillRect(r_, &rect);
     SDL_SetRenderDrawColor(r_, border.r, border.g, border.b, border.a);
     SDL_RenderDrawRect(r_, &rect);
+}
+
+void GameRenderer::drawButtonIcon(BtnIcon icon, int x, int y, int size) {
+    if (SDL_Texture* tex = assets_.buttons()) {
+        SDL_Rect src{static_cast<int>(icon) * 18, 0, 18, 18};
+        SDL_Rect dst{x, y, size, size};
+        SDL_RenderCopy(r_, tex, &src, &dst);
+    }
+}
+
+void GameRenderer::drawIconButton(int x, int y, int w, int h, SDL_Color fill, SDL_Color border,
+                                  BtnIcon icon, const std::string& label, SDL_Color textCol,
+                                  FontSize size) {
+    drawPanel(x, y, w, h, fill, border);
+    const int iconSz = (h >= 24) ? 16 : 14;
+    const int ix = x + 5;
+    const int iy = y + (h - iconSz) / 2;
+    drawButtonIcon(icon, ix, iy, iconSz);
+    const int textCenterX = x + iconSz + 5 + (w - iconSz - 7) / 2;
+    const int textY = y + (size == FontSize::Small ? (h - 12) / 2 : (h - 10) / 2);
+    assets_.drawText(label, textCenterX, textY, textCol, size, true);
 }
 
 void GameRenderer::drawLobbyBackground(float time) {
@@ -151,68 +198,104 @@ void GameRenderer::drawMainMenu(const UIAnimator& anim, const LobbyUIState& lobb
         }
     }
 
-    // Footer hints
-    assets_.drawText("D-PAD: Select   |   [X] Confirm   |   SELECT: Mute   |   START: Exit",
-                     kScreenWidth / 2, 246, kColWhite, FontSize::Tiny, true);
-    assets_.drawText("v0.8", kScreenWidth - 16, 254, kColMuted, FontSize::Tiny, true);
+    // Footer hints with real PlayStation icons
+    drawButtonIcon(BtnIcon::Left, 48, 245, 13);
+    drawButtonIcon(BtnIcon::Right, 62, 245, 13);
+    assets_.drawText("Select", 78, 247, kColWhite, FontSize::Tiny, false);
+    drawButtonIcon(BtnIcon::Cross, 132, 245, 13);
+    assets_.drawText("Confirm", 148, 247, kColWhite, FontSize::Tiny, false);
+    assets_.drawText("|  SELECT: Mute  |  START: Exit", 206, 247, kColWhite, FontSize::Tiny, false);
+    assets_.drawText("v0.9", kScreenWidth - 16, 254, kColMuted, FontSize::Tiny, true);
 }
 
 void GameRenderer::drawDeckSelect(const UIAnimator& anim, const LobbyUIState& lobby) {
     drawLobbyBackground(anim.time());
 
-    drawPanel(48, 18, 384, 236, {24, 30, 38, 245}, kColGold);
-    assets_.drawText("NEW RUN - SELECT DECK", kScreenWidth / 2, 28, kColGold, FontSize::Medium, true);
+    drawPanel(34, 12, 412, 248, {24, 30, 38, 245}, kColGold);
 
-    const DeckType dt = static_cast<DeckType>(lobby.deckCursor % static_cast<int>(DeckType::Count));
-    const DeckDef& def = getDeckDef(dt);
+    // Mode tabs: L1 = Standard (Deck + Stake), R1 = Challenges
+    const bool isChal = lobby.challengeMode;
+    drawIconButton(46, 20, 186, 20, !isChal ? SDL_Color{32, 114, 216, 255} : kColSubPanel,
+                   !isChal ? kColGold : kColBorder, BtnIcon::L1, "STANDARD RUN", kColWhite, FontSize::Tiny);
 
-    // Draw deck card backs (prev, current large, next)
-    if (SDL_Texture* enh = assets_.enhancers()) {
-        const int prevIdx = (lobby.deckCursor + static_cast<int>(DeckType::Count) - 1) % static_cast<int>(DeckType::Count);
-        const int nextIdx = (lobby.deckCursor + 1) % static_cast<int>(DeckType::Count);
-        const DeckDef& prevDef = getDeckDef(static_cast<DeckType>(prevIdx));
-        const DeckDef& nextDef = getDeckDef(static_cast<DeckType>(nextIdx));
+    drawIconButton(248, 20, 186, 20, isChal ? SDL_Color{184, 92, 34, 255} : kColSubPanel,
+                   isChal ? kColGold : kColBorder, BtnIcon::R1, "CHALLENGES (10)", kColWhite, FontSize::Tiny);
 
-        SDL_SetTextureColorMod(enh, 150, 150, 150);
-        SDL_Rect pSrc{prevDef.spriteCol * kCardW, prevDef.spriteRow * kCardH, kCardW, kCardH};
-        SDL_Rect pDst{134, 76, kCardW, kCardH};
-        SDL_RenderCopy(r_, enh, &pSrc, &pDst);
+    if (!isChal) {
+        const DeckType dt = static_cast<DeckType>(lobby.deckCursor % static_cast<int>(DeckType::Count));
+        const DeckDef& def = getDeckDef(dt);
+        const StakeId st = static_cast<StakeId>(lobby.stakeCursor % static_cast<int>(StakeId::Count));
+        const StakeDef& sdef = getStakeDef(st);
 
-        SDL_Rect nSrc{nextDef.spriteCol * kCardW, nextDef.spriteRow * kCardH, kCardW, kCardH};
-        SDL_Rect nDst{kScreenWidth - 134 - kCardW, 76, kCardW, kCardH};
-        SDL_RenderCopy(r_, enh, &nSrc, &nDst);
-        SDL_SetTextureColorMod(enh, 255, 255, 255);
+        if (SDL_Texture* enh = assets_.enhancers()) {
+            const int prevIdx = (lobby.deckCursor + static_cast<int>(DeckType::Count) - 1) % static_cast<int>(DeckType::Count);
+            const int nextIdx = (lobby.deckCursor + 1) % static_cast<int>(DeckType::Count);
+            const DeckDef& prevDef = getDeckDef(static_cast<DeckType>(prevIdx));
+            const DeckDef& nextDef = getDeckDef(static_cast<DeckType>(nextIdx));
 
-        // Selected deck card back scaled 1.5x (54x72)
-        const int bob = static_cast<int>(std::sin(anim.time() * 3.0f) * 3.0f);
-        const int cw = 54, ch = 72;
-        const int cx = (kScreenWidth - cw) / 2;
-        const int cy = 62 + bob;
-        SDL_Rect sh{cx + 3, cy + 4, cw, ch};
-        SDL_SetRenderDrawColor(r_, 0, 0, 0, 120);
-        SDL_RenderFillRect(r_, &sh);
+            SDL_SetTextureColorMod(enh, 150, 150, 150);
+            SDL_Rect pSrc{prevDef.spriteCol * kCardW, prevDef.spriteRow * kCardH, kCardW, kCardH};
+            SDL_Rect pDst{134, 62, kCardW, kCardH};
+            SDL_RenderCopy(r_, enh, &pSrc, &pDst);
 
-        SDL_Rect cSrc{def.spriteCol * kCardW, def.spriteRow * kCardH, kCardW, kCardH};
-        SDL_Rect cDst{cx, cy, cw, ch};
-        SDL_RenderCopy(r_, enh, &cSrc, &cDst);
+            SDL_Rect nSrc{nextDef.spriteCol * kCardW, nextDef.spriteRow * kCardH, kCardW, kCardH};
+            SDL_Rect nDst{kScreenWidth - 134 - kCardW, 62, kCardW, kCardH};
+            SDL_RenderCopy(r_, enh, &nSrc, &nDst);
+            SDL_SetTextureColorMod(enh, 255, 255, 255);
 
-        SDL_SetRenderDrawColor(r_, 255, 215, 64, 255);
-        SDL_Rect hl{cx - 2, cy - 2, cw + 4, ch + 4};
-        SDL_RenderDrawRect(r_, &hl);
+            const int bob = static_cast<int>(std::sin(anim.time() * 3.0f) * 2.5f);
+            const int cw = 48, ch = 64;
+            const int cx = (kScreenWidth - cw) / 2;
+            const int cy = 50 + bob;
+            SDL_Rect sh{cx + 3, cy + 4, cw, ch};
+            SDL_SetRenderDrawColor(r_, 0, 0, 0, 120);
+            SDL_RenderFillRect(r_, &sh);
+
+            SDL_Rect cSrc{def.spriteCol * kCardW, def.spriteRow * kCardH, kCardW, kCardH};
+            SDL_Rect cDst{cx, cy, cw, ch};
+            SDL_RenderCopy(r_, enh, &cSrc, &cDst);
+
+            SDL_SetRenderDrawColor(r_, 255, 215, 64, 255);
+            SDL_Rect hl{cx - 2, cy - 2, cw + 4, ch + 4};
+            SDL_RenderDrawRect(r_, &hl);
+        }
+
+        assets_.drawText("<  " + std::string(def.name) + "  >  (Wins: " +
+                         std::to_string(lobby.profile.deckWins[static_cast<std::size_t>(dt)]) + ")",
+                         kScreenWidth / 2, 120, kColWhite, FontSize::Small, true);
+        assets_.drawTextWrapped(def.description, kScreenWidth / 2, 134, 380, kColGold, FontSize::Small, true, true, 2);
+
+        // Stake selector bar (UP/DOWN)
+        drawPanel(54, 160, 372, 48, kColSubPanel, kColGold);
+        if (SDL_Texture* chTex = assets_.chips()) {
+            SDL_Rect cSrc{sdef.chipCol * 20, sdef.chipRow * 20, 20, 20};
+            SDL_Rect cDst{64, 173, 22, 22};
+            SDL_RenderCopy(r_, chTex, &cSrc, &cDst);
+        }
+        drawButtonIcon(BtnIcon::Up, 90, 165, 13);
+        drawButtonIcon(BtnIcon::Down, 90, 188, 13);
+        assets_.drawText(std::string(sdef.name) + " (" + std::to_string(lobby.stakeCursor + 1) + "/8)",
+                         260, 164, kColWhite, FontSize::Small, true);
+        assets_.drawTextWrapped(sdef.description, 260, 180, 306, {170, 216, 255, 255}, FontSize::Small, true, true, 2);
+    } else {
+        const int cMax = static_cast<int>(ChallengeId::Count) - 1;
+        const int cIdx = std::clamp(lobby.challengeCursor, 1, cMax);
+        const ChallengeDef& cdef = getChallengeDef(static_cast<ChallengeId>(cIdx));
+
+        drawPanel(54, 54, 372, 148, kColSubPanel, kColGold);
+        assets_.drawText("CHALLENGE " + std::to_string(cIdx) + " / " + std::to_string(cMax),
+                         kScreenWidth / 2, 68, kColMuted, FontSize::Small, true);
+        assets_.drawText("<   " + std::string(cdef.name) + "   >",
+                         kScreenWidth / 2, 94, kColGold, FontSize::Large, true);
+        assets_.drawText(cdef.description, kScreenWidth / 2, 134, kColWhite, FontSize::Small, true);
+        assets_.drawText("Beat Ante 8 under special rules!", kScreenWidth / 2, 166, kColMuted, FontSize::Tiny, true);
     }
 
-    assets_.drawText("<  " + std::string(def.name) + "  >  (Wins: " +
-                     std::to_string(lobby.profile.deckWins[static_cast<std::size_t>(dt)]) + ")",
-                     kScreenWidth / 2, 144, kColWhite, FontSize::Medium, true);
+    drawIconButton(116, 218, 118, 26, {32, 114, 216, 255}, {132, 200, 255, 255},
+                   BtnIcon::Cross, "START RUN", kColWhite, FontSize::Small);
 
-    drawPanel(78, 168, 324, 34, kColSubPanel, kColBorder);
-    assets_.drawText(def.description, kScreenWidth / 2, 179, kColGold, FontSize::Small, true);
-
-    drawPanel(116, 214, 118, 26, {32, 114, 216, 255}, {132, 200, 255, 255});
-    assets_.drawText("[X] START RUN", 175, 220, kColWhite, FontSize::Small, true);
-
-    drawPanel(246, 214, 118, 26, {184, 52, 48, 255}, {255, 136, 128, 255});
-    assets_.drawText("[O] BACK", 305, 220, kColWhite, FontSize::Small, true);
+    drawIconButton(246, 218, 118, 26, {184, 52, 48, 255}, {255, 136, 128, 255},
+                   BtnIcon::Circle, "BACK", kColWhite, FontSize::Small);
 }
 
 void GameRenderer::drawCollection(const UIAnimator& anim, const LobbyUIState& lobby) {
@@ -230,18 +313,20 @@ void GameRenderer::drawCollection(const UIAnimator& anim, const LobbyUIState& lo
     const int pageEnd = std::min(total, pageStart + perPage);
 
     // Tabs
-    drawPanel(22, 18, 162, 22, isJokers ? SDL_Color{32, 114, 216, 255} : kColSubPanel,
-              isJokers ? kColGold : kColBorder);
-    assets_.drawText("L: JOKERS (" + std::to_string(totalJokerCount()) + ") " +
-                     std::to_string(curPage + 1) + "/" + std::to_string(totalPages),
-                     103, 23, kColWhite, FontSize::Tiny, true);
+    drawIconButton(22, 18, 162, 22, isJokers ? SDL_Color{32, 114, 216, 255} : kColSubPanel,
+                   isJokers ? kColGold : kColBorder, BtnIcon::L1,
+                   "JOKERS (" + std::to_string(totalJokerCount()) + ")" +
+                       (isJokers ? (" " + std::to_string(curPage + 1) + "/" + std::to_string(totalPages)) : ""),
+                   kColWhite, FontSize::Tiny);
 
-    drawPanel(188, 18, 154, 22, !isJokers ? SDL_Color{174, 82, 184, 255} : kColSubPanel,
-              !isJokers ? kColGold : kColBorder);
-    assets_.drawText("R: PLANETS & TAROTS (16)", 265, 23, kColWhite, FontSize::Tiny, true);
+    drawIconButton(188, 18, 182, 22, !isJokers ? SDL_Color{174, 82, 184, 255} : kColSubPanel,
+                   !isJokers ? kColGold : kColBorder, BtnIcon::R1,
+                   "CONSUMABLES (" + std::to_string(static_cast<int>(ConsumableId::Count)) + ")" +
+                       (!isJokers ? (" " + std::to_string(curPage + 1) + "/" + std::to_string(totalPages)) : ""),
+                   kColWhite, FontSize::Tiny);
 
-    drawPanel(376, 18, 82, 22, {184, 52, 48, 255}, {255, 136, 128, 255});
-    assets_.drawText("[O] BACK", 417, 23, kColWhite, FontSize::Tiny, true);
+    drawIconButton(376, 18, 82, 22, {184, 52, 48, 255}, {255, 136, 128, 255},
+                   BtnIcon::Circle, "BACK", kColWhite, FontSize::Tiny);
 
     for (int i = pageStart; i < pageEnd; ++i) {
         const int localIdx = i - pageStart;
@@ -259,21 +344,22 @@ void GameRenderer::drawCollection(const UIAnimator& anim, const LobbyUIState& lo
     }
 
     // Selected item details bar
-    drawPanel(22, 198, 436, 54, kColSubPanel, kColGold);
+    drawPanel(22, 196, 436, 58, kColSubPanel, kColGold);
     if (isJokers && lobby.collectionCursor < totalJokerCount()) {
         const auto& d = getJokerDef(static_cast<JokerId>(lobby.collectionCursor));
         static constexpr const char* kRarityNames[5] = {"", "Common", "Uncommon", "Rare", "Legendary"};
         const char* rName = (d.rarity >= 1 && d.rarity <= 4) ? kRarityNames[d.rarity] : "Common";
         assets_.drawText("#" + std::to_string(lobby.collectionCursor + 1) + " " + d.name +
                          " [" + rName + "]  ($" + std::to_string(d.cost) + ")",
-                         240, 204, kColGold, FontSize::Medium, true);
-        assets_.drawText(d.description, 240, 228, kColWhite, FontSize::Small, true);
+                         240, 200, kColGold, FontSize::Small, true);
+        assets_.drawTextWrapped(d.description, 240, 218, 416, kColWhite, FontSize::Small, true, true, 2);
     } else if (!isJokers && lobby.collectionCursor < static_cast<int>(ConsumableId::Count)) {
         const auto& d = getConsumableDef(static_cast<ConsumableId>(lobby.collectionCursor));
-        const char* kindStr = (d.kind == ConsumableKind::Planet) ? "[Planet] " : "[Tarot] ";
+        const char* kindStr = (d.kind == ConsumableKind::Planet) ? "[Planet] "
+                            : (d.kind == ConsumableKind::Spectral ? "[Spectral] " : "[Tarot] ");
         assets_.drawText(std::string(kindStr) + d.name + "   ($" + std::to_string(d.cost) + ")",
-                         240, 204, kColGold, FontSize::Medium, true);
-        assets_.drawText(d.description, 240, 228, kColWhite, FontSize::Small, true);
+                         240, 200, kColGold, FontSize::Small, true);
+        assets_.drawTextWrapped(d.description, 240, 218, 416, kColWhite, FontSize::Small, true, true, 2);
     }
 }
 
@@ -287,7 +373,13 @@ void GameRenderer::drawBlindSelect(const GameState& game, const UIAnimator& anim
     const int curIdx = static_cast<int>(game.blindType());
 
     for (int i = 0; i < 3; ++i) {
-        const BlindInfo bi = createBlindInfo(game.ante(), types[i]);
+        const int stLvl = static_cast<int>(game.stake());
+        BlindInfo bi = (types[i] == BlindType::Boss)
+                           ? createBlindInfo(game.ante(), BlindType::Boss, game.currentAnteBoss(), stLvl)
+                           : createBlindInfo(game.ante(), types[i], stLvl);
+        if (game.deckType() == DeckType::Plasma) {
+            bi.targetScore *= 2;
+        }
         const int bx = 130 + i * 116;
         const int by = (i == curIdx) ? 74 : 84;
         const int bw = 110;
@@ -318,26 +410,60 @@ void GameRenderer::drawBlindSelect(const GameState& game, const UIAnimator& anim
         assets_.drawText("Reward: $" + std::to_string(bi.rewardMoney), bx + bw / 2, by + 95, kColGold, FontSize::Tiny, true);
         if (i == 2) {
             assets_.drawText(bi.description, bx + bw / 2, by + 106, {255, 168, 178, 255}, FontSize::Tiny, true);
+        } else if (!isPast) {
+            const SkipTagId tid = (i == 0) ? game.smallBlindTag() : game.bigBlindTag();
+            const SkipTagDef& tdef = getSkipTagDef(tid);
+            if (SDL_Texture* ttex = assets_.tags()) {
+                SDL_Rect tSrc{tdef.spriteCol * 24, tdef.spriteRow * 24, 24, 24};
+                SDL_Rect tDst{bx + 6, by + 104, 16, 16};
+                SDL_RenderCopy(r_, ttex, &tSrc, &tDst);
+            }
+            assets_.drawText(tdef.name, bx + 25, by + 107, {158, 226, 255, 255}, FontSize::Tiny, false, false);
         }
 
         if (isPast) {
             assets_.drawText("DEFEATED", bx + bw / 2, by + 124, kColGreen, FontSize::Small, true);
         } else if (isActive) {
-            drawPanel(bx + 10, by + 118, bw - 20, 20, {32, 114, 216, 255}, {132, 200, 255, 255});
-            assets_.drawText("[X] SELECT", bx + bw / 2, by + 122, kColWhite, FontSize::Tiny, true);
+            drawIconButton(bx + 10, by + 122, bw - 20, 18, {32, 114, 216, 255}, {132, 200, 255, 255},
+                           BtnIcon::Cross, "SELECT", kColWhite, FontSize::Tiny);
 
             if (i < 2) {
-                drawPanel(bx + 10, by + 141, bw - 20, 16, {184, 52, 48, 255}, {255, 136, 128, 255});
-                assets_.drawText("/\\ SKIP +$5", bx + bw / 2, by + 143, kColWhite, FontSize::Tiny, true);
+                drawIconButton(bx + 10, by + 143, bw - 20, 16, {184, 52, 48, 255}, {255, 136, 128, 255},
+                               BtnIcon::Triangle, "SKIP TAG", kColWhite, FontSize::Tiny);
             }
         } else {
-            assets_.drawText("UPCOMING", bx + bw / 2, by + 124, kColMuted, FontSize::Tiny, true);
+            assets_.drawText("UPCOMING", bx + bw / 2, by + 126, kColMuted, FontSize::Tiny, true);
         }
     }
 
+    // Show queued deferred tags or last tag message
+    if (!game.pendingTags().empty()) {
+        const int nTags = static_cast<int>(game.pendingTags().size());
+        const int showN = std::min(nTags, 6);
+        if (SDL_Texture* ttex = assets_.tags()) {
+            for (int k = 0; k < showN; ++k) {
+                const SkipTagDef& td = getSkipTagDef(game.pendingTags()[k]);
+                SDL_Rect tSrc{td.spriteCol * 24, td.spriteRow * 24, 24, 24};
+                SDL_Rect tDst{130 + k * 20, 232, 16, 16};
+                SDL_RenderCopy(r_, ttex, &tSrc, &tDst);
+            }
+        }
+        const SkipTagDef& lastTd = getSkipTagDef(game.pendingTags().back());
+        assets_.drawText("Queued: " + std::string(lastTd.name) +
+                         (nTags > 1 ? (" (+" + std::to_string(nTags - 1) + ")") : ""),
+                         134 + showN * 20, 235, kColGold, FontSize::Tiny, false, false);
+    } else if (!game.lastMessage().empty()) {
+        assets_.drawText(game.lastMessage(), 300, 236, kColGold, FontSize::Tiny, true, false);
+    }
+
     drawPanel(128, 248, 344, 20, {22, 28, 34, 230}, kColBorder);
-    assets_.drawText("[X] Play Blind   |   [/\\] Skip (+$5)   |   START: Main Menu",
-                     300, 252, kColWhite, FontSize::Tiny, true);
+    drawButtonIcon(BtnIcon::Cross, 136, 251, 14);
+    assets_.drawText("Play", 153, 253, kColWhite, FontSize::Tiny, false);
+    drawButtonIcon(BtnIcon::Triangle, 194, 251, 14);
+    assets_.drawText("Skip Tag", 211, 253, kColWhite, FontSize::Tiny, false);
+    drawButtonIcon(BtnIcon::Circle, 274, 251, 14);
+    assets_.drawText("Run Info", 291, 253, kColGold, FontSize::Tiny, false);
+    assets_.drawText("|  START: Pause", 354, 253, kColMuted, FontSize::Tiny, false);
 }
 
 void GameRenderer::drawBackground(float time) {
@@ -356,7 +482,65 @@ void GameRenderer::drawBackground(float time) {
     SDL_RenderDrawRect(r_, &frame);
 }
 
-void GameRenderer::drawCard(const Card& card, int x, int y, bool focused, bool dimmed, bool glow) {
+void GameRenderer::drawEditionOverlay(Edition edition, int x, int y) {
+    if (edition == Edition::Base) return;
+
+    SDL_Color wash{0, 0, 0, 0};
+    SDL_Color edge{255, 255, 255, 220};
+    SDL_Color badgeBg{30, 36, 44, 235};
+    const char* badge = "";
+
+    switch (edition) {
+        case Edition::Foil:
+            wash = {150, 215, 255, 58};
+            edge = {175, 230, 255, 235};
+            badgeBg = {42, 92, 138, 240};
+            badge = "F";
+            break;
+        case Edition::Holographic:
+            wash = {235, 108, 220, 62};
+            edge = {255, 136, 238, 235};
+            badgeBg = {138, 38, 126, 240};
+            badge = "H";
+            break;
+        case Edition::Polychrome: {
+            const float ph = frameTime_ * 3.5f + static_cast<float>(x) * 0.03f;
+            const Uint8 rr = static_cast<Uint8>(165 + 85 * std::sin(ph));
+            const Uint8 gg = static_cast<Uint8>(165 + 85 * std::sin(ph + 2.094f));
+            const Uint8 bb = static_cast<Uint8>(165 + 85 * std::sin(ph + 4.188f));
+            wash = {rr, gg, bb, 66};
+            edge = {rr, gg, bb, 245};
+            badgeBg = {64, 42, 118, 240};
+            badge = "P";
+            break;
+        }
+        case Edition::Negative:
+            wash = {22, 12, 46, 122};
+            edge = {176, 124, 255, 245};
+            badgeBg = {32, 16, 62, 245};
+            badge = "N";
+            break;
+        default:
+            return;
+    }
+
+    SDL_Rect fill{x + 1, y + 1, kCardW - 2, kCardH - 2};
+    SDL_SetRenderDrawColor(r_, wash.r, wash.g, wash.b, wash.a);
+    SDL_RenderFillRect(r_, &fill);
+
+    SDL_Rect border{x, y, kCardW, kCardH};
+    SDL_SetRenderDrawColor(r_, edge.r, edge.g, edge.b, edge.a);
+    SDL_RenderDrawRect(r_, &border);
+
+    // Compact top-right edition badge
+    const int bx = x + kCardW - 10;
+    const int by = y + 1;
+    drawPanel(bx, by, 9, 10, badgeBg, edge);
+    assets_.drawText(badge, bx + 5, by, kColWhite, FontSize::Tiny, true, false);
+}
+
+void GameRenderer::drawCard(const Card& card, int x, int y, bool focused, bool dimmed, bool glow,
+                            DeckType deckBack, bool forcedLock) {
     SDL_Rect shadow{x + 2, y + 3, kCardW, kCardH};
     SDL_SetRenderDrawColor(r_, 0, 0, 0, dimmed ? 55 : 105);
     SDL_RenderFillRect(r_, &shadow);
@@ -366,32 +550,74 @@ void GameRenderer::drawCard(const Card& card, int x, int y, bool focused, bool d
     const Uint8 mod = dimmed ? 155 : 255;
 
     SDL_Rect dst{x, y, kCardW, kCardH};
-    if (enh) {
-        int baseCol = 1, baseRow = 0;
-        if (card.enhancement == Enhancement::Bonus)      { baseCol = 1; baseRow = 1; }
-        else if (card.enhancement == Enhancement::Mult)  { baseCol = 2; baseRow = 1; }
-        else if (card.enhancement == Enhancement::Wild)  { baseCol = 3; baseRow = 1; }
-        else if (card.enhancement == Enhancement::Glass) { baseCol = 5; baseRow = 1; }
-        else if (card.enhancement == Enhancement::Stone) { baseCol = 5; baseRow = 0; }
+    if (card.faceDown) {
+        if (enh) {
+            const DeckDef& backDef = getDeckDef(deckBack);
+            SDL_SetTextureColorMod(enh, mod, mod, mod);
+            SDL_Rect backSrc{backDef.spriteCol * kCardW, backDef.spriteRow * kCardH, kCardW, kCardH};
+            SDL_RenderCopy(r_, enh, &backSrc, &dst);
+            SDL_SetTextureColorMod(enh, 255, 255, 255);
+        } else {
+            drawPanel(x, y, kCardW, kCardH, {92, 34, 42, 255}, kColBorder);
+        }
+    } else {
+        if (enh) {
+            int baseCol = 1, baseRow = 0;
+            switch (card.enhancement) {
+                case Enhancement::Bonus: baseCol = 1; baseRow = 1; break;
+                case Enhancement::Mult:  baseCol = 2; baseRow = 1; break;
+                case Enhancement::Wild:  baseCol = 3; baseRow = 1; break;
+                case Enhancement::Lucky: baseCol = 4; baseRow = 1; break;
+                case Enhancement::Glass: baseCol = 5; baseRow = 1; break;
+                case Enhancement::Steel: baseCol = 6; baseRow = 1; break;
+                case Enhancement::Stone: baseCol = 5; baseRow = 0; break;
+                case Enhancement::Gold:  baseCol = 6; baseRow = 0; break;
+                default: break;
+            }
 
-        SDL_SetTextureColorMod(enh, mod, mod, mod);
-        SDL_Rect baseSrc{baseCol * kCardW, baseRow * kCardH, kCardW, kCardH};
-        SDL_RenderCopy(r_, enh, &baseSrc, &dst);
-        SDL_SetTextureColorMod(enh, 255, 255, 255);
-    }
-    if (deck && card.enhancement != Enhancement::Stone) {
-        SDL_SetTextureColorMod(deck, mod, mod, mod);
-        SDL_Rect faceSrc{card.spriteCol() * kCardW, card.spriteRow() * kCardH, kCardW, kCardH};
-        SDL_RenderCopy(r_, deck, &faceSrc, &dst);
-        SDL_SetTextureColorMod(deck, 255, 255, 255);
+            SDL_SetTextureColorMod(enh, mod, mod, mod);
+            SDL_Rect baseSrc{baseCol * kCardW, baseRow * kCardH, kCardW, kCardH};
+            SDL_RenderCopy(r_, enh, &baseSrc, &dst);
+            SDL_SetTextureColorMod(enh, 255, 255, 255);
+        }
+        if (deck && card.enhancement != Enhancement::Stone) {
+            SDL_SetTextureColorMod(deck, mod, mod, mod);
+            SDL_Rect faceSrc{card.spriteCol() * kCardW, card.spriteRow() * kCardH, kCardW, kCardH};
+            SDL_RenderCopy(r_, deck, &faceSrc, &dst);
+            SDL_SetTextureColorMod(deck, 255, 255, 255);
+        }
+        if (enh && card.seal != Seal::None) {
+            int sealCol = 2, sealRow = 0;
+            switch (card.seal) {
+                case Seal::Gold:   sealCol = 2; sealRow = 0; break;
+                case Seal::Purple: sealCol = 4; sealRow = 4; break;
+                case Seal::Red:    sealCol = 5; sealRow = 4; break;
+                case Seal::Blue:   sealCol = 6; sealRow = 4; break;
+                default: break;
+            }
+            SDL_SetTextureColorMod(enh, mod, mod, mod);
+            SDL_Rect sealSrc{sealCol * kCardW, sealRow * kCardH, kCardW, kCardH};
+            SDL_RenderCopy(r_, enh, &sealSrc, &dst);
+            SDL_SetTextureColorMod(enh, 255, 255, 255);
+        }
+
+        drawEditionOverlay(card.edition, x, y);
+
+        if (card.debuffed) {
+            SDL_SetRenderDrawColor(r_, 220, 46, 46, 230);
+            SDL_RenderDrawLine(r_, x + 4, y + 4, x + kCardW - 5, y + kCardH - 5);
+            SDL_RenderDrawLine(r_, x + 5, y + 4, x + kCardW - 4, y + kCardH - 5);
+            SDL_RenderDrawLine(r_, x + kCardW - 5, y + 4, x + 4, y + kCardH - 5);
+            SDL_RenderDrawLine(r_, x + kCardW - 4, y + 4, x + 5, y + kCardH - 5);
+        }
     }
 
-    if (card.debuffed) {
-        SDL_SetRenderDrawColor(r_, 220, 46, 46, 230);
-        SDL_RenderDrawLine(r_, x + 4, y + 4, x + kCardW - 5, y + kCardH - 5);
-        SDL_RenderDrawLine(r_, x + 5, y + 4, x + kCardW - 4, y + kCardH - 5);
-        SDL_RenderDrawLine(r_, x + kCardW - 5, y + 4, x + 4, y + kCardH - 5);
-        SDL_RenderDrawLine(r_, x + kCardW - 4, y + 4, x + 5, y + kCardH - 5);
+    if (forcedLock) {
+        SDL_Rect lk{x - 1, y - 1, kCardW + 2, kCardH + 2};
+        SDL_SetRenderDrawColor(r_, 72, 224, 255, 255);
+        SDL_RenderDrawRect(r_, &lk);
+        drawPanel(x + 2, y + kCardH - 11, kCardW - 4, 10, {16, 68, 96, 240}, {104, 232, 255, 255});
+        assets_.drawText("LOCK", x + kCardW / 2, y + kCardH - 11, kColWhite, FontSize::Tiny, true, false);
     }
 
     if (glow) {
@@ -416,17 +642,58 @@ void GameRenderer::drawCard(const Card& card, int x, int y, bool focused, bool d
     }
 }
 
-void GameRenderer::drawJokerSprite(JokerId id, int x, int y, bool focused, bool glow) {
+void GameRenderer::drawJokerSprite(JokerId id, int x, int y, bool focused, bool glow,
+                                   Edition edition, bool disabled, bool faceDown, DeckType deckBack,
+                                   bool eternal, int perishableRounds, bool rental) {
     const JokerDef& def = getJokerDef(id);
     SDL_Rect shadow{x + 2, y + 3, kCardW, kCardH};
     SDL_SetRenderDrawColor(r_, 0, 0, 0, 105);
     SDL_RenderFillRect(r_, &shadow);
 
-    SDL_Texture* tex = (def.spriteRow < 8) ? assets_.jokers0() : assets_.jokers1();
-    if (tex) {
-        SDL_Rect src{def.spriteCol * kCardW, (def.spriteRow % 8) * kCardH, kCardW, kCardH};
-        SDL_Rect dst{x, y, kCardW, kCardH};
-        SDL_RenderCopy(r_, tex, &src, &dst);
+    const bool isInactive = disabled || (perishableRounds == 0);
+    SDL_Rect dst{x, y, kCardW, kCardH};
+    if (faceDown) {
+        if (SDL_Texture* enh = assets_.enhancers()) {
+            const DeckDef& backDef = getDeckDef(deckBack);
+            SDL_Rect backSrc{backDef.spriteCol * kCardW, backDef.spriteRow * kCardH, kCardW, kCardH};
+            SDL_RenderCopy(r_, enh, &backSrc, &dst);
+        } else {
+            drawPanel(x, y, kCardW, kCardH, {92, 34, 42, 255}, kColGold);
+        }
+        assets_.drawText("?", x + kCardW / 2, y + 16, kColGold, FontSize::Medium, true);
+    } else {
+        SDL_Texture* tex = (def.spriteRow < 8) ? assets_.jokers0() : assets_.jokers1();
+        if (tex) {
+            if (isInactive) SDL_SetTextureColorMod(tex, 130, 130, 130);
+            SDL_Rect src{def.spriteCol * kCardW, (def.spriteRow % 8) * kCardH, kCardW, kCardH};
+            SDL_RenderCopy(r_, tex, &src, &dst);
+            if (isInactive) SDL_SetTextureColorMod(tex, 255, 255, 255);
+        }
+
+        drawEditionOverlay(edition, x, y);
+
+        if (SDL_Texture* stTex = assets_.stickers()) {
+            if (eternal) {
+                SDL_Rect sSrc{0, 0, kCardW, kCardH};
+                SDL_RenderCopy(r_, stTex, &sSrc, &dst);
+            }
+            if (perishableRounds >= 0) {
+                SDL_Rect sSrc{0, 2 * kCardH, kCardW, kCardH};
+                SDL_RenderCopy(r_, stTex, &sSrc, &dst);
+            }
+            if (rental) {
+                SDL_Rect sSrc{1 * kCardW, 2 * kCardH, kCardW, kCardH};
+                SDL_RenderCopy(r_, stTex, &sSrc, &dst);
+            }
+        }
+
+        if (isInactive) {
+            SDL_SetRenderDrawColor(r_, 226, 48, 48, 235);
+            SDL_RenderDrawLine(r_, x + 4, y + 4, x + kCardW - 5, y + kCardH - 5);
+            SDL_RenderDrawLine(r_, x + 5, y + 4, x + kCardW - 4, y + kCardH - 5);
+            SDL_RenderDrawLine(r_, x + kCardW - 5, y + 4, x + 4, y + kCardH - 5);
+            SDL_RenderDrawLine(r_, x + kCardW - 4, y + 4, x + 5, y + kCardH - 5);
+        }
     }
 
     if (glow || focused) {
@@ -449,6 +716,54 @@ void GameRenderer::drawConsumableSprite(ConsumableId id, int x, int y, bool focu
         SDL_Rect src{def.spriteCol * kCardW, def.spriteRow * kCardH, kCardW, kCardH};
         SDL_Rect dst{x, y, kCardW, kCardH};
         SDL_RenderCopy(r_, tex, &src, &dst);
+    }
+
+    if (focused) {
+        SDL_SetRenderDrawColor(r_, 255, 215, 64, 255);
+        SDL_Rect r1{x - 1, y - 1, kCardW + 2, kCardH + 2};
+        SDL_Rect r2{x - 2, y - 2, kCardW + 4, kCardH + 4};
+        SDL_RenderDrawRect(r_, &r1);
+        SDL_RenderDrawRect(r_, &r2);
+    }
+}
+
+void GameRenderer::drawVoucherSprite(VoucherId id, int x, int y, bool focused) {
+    const VoucherDef& def = getVoucherDef(id);
+    SDL_Rect shadow{x + 2, y + 3, kCardW, kCardH};
+    SDL_SetRenderDrawColor(r_, 0, 0, 0, 105);
+    SDL_RenderFillRect(r_, &shadow);
+
+    if (SDL_Texture* tex = assets_.vouchers()) {
+        SDL_Rect src{def.spriteCol * kCardW, def.spriteRow * kCardH, kCardW, kCardH};
+        SDL_Rect dst{x, y, kCardW, kCardH};
+        SDL_RenderCopy(r_, tex, &src, &dst);
+    } else {
+        drawPanel(x, y, kCardW, kCardH, {118, 62, 138, 255}, kColGold);
+        assets_.drawText("V", x + kCardW / 2, y + 16, kColGold, FontSize::Medium, true);
+    }
+
+    if (focused) {
+        SDL_SetRenderDrawColor(r_, 255, 215, 64, 255);
+        SDL_Rect r1{x - 1, y - 1, kCardW + 2, kCardH + 2};
+        SDL_Rect r2{x - 2, y - 2, kCardW + 4, kCardH + 4};
+        SDL_RenderDrawRect(r_, &r1);
+        SDL_RenderDrawRect(r_, &r2);
+    }
+}
+
+void GameRenderer::drawBoosterSprite(BoosterPackType type, int x, int y, bool focused) {
+    const BoosterPackDef& def = getBoosterPackDef(type);
+    SDL_Rect shadow{x + 2, y + 3, kCardW, kCardH};
+    SDL_SetRenderDrawColor(r_, 0, 0, 0, 105);
+    SDL_RenderFillRect(r_, &shadow);
+
+    if (SDL_Texture* tex = assets_.boosters()) {
+        SDL_Rect src{def.spriteCol * kCardW, def.spriteRow * kCardH, kCardW, kCardH};
+        SDL_Rect dst{x, y, kCardW, kCardH};
+        SDL_RenderCopy(r_, tex, &src, &dst);
+    } else {
+        drawPanel(x, y, kCardW, kCardH, {44, 72, 138, 255}, kColGold);
+        assets_.drawText("PK", x + kCardW / 2, y + 16, kColWhite, FontSize::Small, true);
     }
 
     if (focused) {
@@ -580,36 +895,66 @@ void GameRenderer::drawJokerAndConsumableTrays(const GameState& game, const UIAn
                                                FocusZone focusZone, int cursorIdx) {
     const SDL_Color jBorder = (focusZone == FocusZone::Jokers) ? kColGold : SDL_Color{46, 114, 84, 255};
     drawPanel(128, 8, 234, 58, {16, 56, 40, 210}, jBorder);
-    for (int i = 0; i < GameState::kMaxJokers; ++i) {
-        const int sx = 136 + i * 44;
+    const int jMax = game.maxJokerSlots();
+    const int jCount = static_cast<int>(game.jokers().size());
+    const int jSlots = std::max(1, std::max(jMax, jCount));
+    const int jStartX = (jSlots <= 5) ? 136 : 134;
+    const int jStep = (jSlots <= 5) ? 44 : std::max(18, (222 - kCardW) / (jSlots - 1));
+    const bool amberAcorn = (game.phase() == GamePhase::Playing &&
+                             game.blindInfo().bossEffect == BossEffect::AmberAcorn);
+    for (int i = 0; i < jSlots; ++i) {
+        const int sx = jStartX + i * jStep;
         const int sy = 11;
-        drawPanel(sx, sy, kCardW, kCardH, {12, 42, 30, 170}, {38, 92, 68, 190});
-        if (i < static_cast<int>(game.jokers().size())) {
+        if (jSlots <= 5 || i >= jCount) {
+            drawPanel(sx, sy, kCardW, kCardH, {12, 42, 30, 170}, {38, 92, 68, 190});
+        }
+        if (i < jCount) {
             const float jp = anim.jokerPop(i);
-            const int lift = static_cast<int>(jp * 7.0f);
             const bool focused = (focusZone == FocusZone::Jokers && i == cursorIdx && !anim.isScoring());
-            drawJokerSprite(game.jokers()[i].id, sx, sy - lift, focused, jp > 0.15f);
+            const int hoverBob = focused ? static_cast<int>(3.5f + std::sin(anim.time() * 6.0f) * 1.4f) : 0;
+            const int lift = static_cast<int>(jp * 7.0f) + hoverBob;
+            const bool disabled = (game.phase() == GamePhase::Playing && game.disabledJokerIndex() == i);
+            const auto& ji = game.jokers()[i];
+            drawJokerSprite(ji.id, sx, sy - lift, focused, jp > 0.15f,
+                            ji.edition, disabled, amberAcorn, game.deckType(),
+                            ji.eternal, ji.perishableRounds, ji.rental);
         }
     }
-    assets_.drawText("JOKERS " + std::to_string(game.jokers().size()) + "/5",
+    assets_.drawText("JOKERS " + std::to_string(jCount) + "/" + std::to_string(jMax),
                      245, 57, {150, 206, 176, 255}, FontSize::Tiny, true, false);
 
     const SDL_Color cBorder = (focusZone == FocusZone::Consumables) ? kColGold : SDL_Color{46, 114, 84, 255};
     drawPanel(368, 8, 104, 58, {16, 56, 40, 210}, cBorder);
-    for (int i = 0; i < GameState::kMaxConsumables; ++i) {
-        const int sx = 379 + i * 44;
+    const int cMax = game.maxConsumableSlots();
+    const int cCount = static_cast<int>(game.consumables().size());
+    const int cSlots = std::max(1, std::max(cMax, cCount));
+    const int cStartX = (cSlots <= 2) ? 379 : 374;
+    const int cStep = (cSlots <= 2) ? 44 : std::max(18, (92 - kCardW) / (cSlots - 1));
+    for (int i = 0; i < cSlots; ++i) {
+        const int sx = cStartX + i * cStep;
         const int sy = 11;
-        drawPanel(sx, sy, kCardW, kCardH, {12, 42, 30, 170}, {38, 92, 68, 190});
-        if (i < static_cast<int>(game.consumables().size())) {
+        if (cSlots <= 2 || i >= cCount) {
+            drawPanel(sx, sy, kCardW, kCardH, {12, 42, 30, 170}, {38, 92, 68, 190});
+        }
+        if (i < cCount) {
             const bool focused = (focusZone == FocusZone::Consumables && i == cursorIdx && !anim.isScoring());
-            drawConsumableSprite(game.consumables()[i], sx, sy, focused);
+            const int hoverBob = focused ? static_cast<int>(3.5f + std::sin(anim.time() * 6.0f) * 1.4f) : 0;
+            drawConsumableSprite(game.consumables()[i], sx, sy - hoverBob, focused);
         }
     }
-    assets_.drawText("ITEMS " + std::to_string(game.consumables().size()) + "/2",
+    assets_.drawText("ITEMS " + std::to_string(cCount) + "/" + std::to_string(cMax),
                      420, 57, {150, 206, 176, 255}, FontSize::Tiny, true, false);
 }
 
 void GameRenderer::drawScoringArea(const UIAnimator& anim) {
+    if (anim.isDiscarding()) {
+        const auto& dCards = anim.discardingCards();
+        const auto& dVis = anim.discardingVisuals();
+        for (size_t i = 0; i < dCards.size() && i < dVis.size(); ++i) {
+            drawCard(dCards[i], static_cast<int>(dVis[i].x), static_cast<int>(dVis[i].y),
+                     false, true, false);
+        }
+    }
     if (!anim.isScoring()) return;
 
     const auto& cards = anim.scoringCards();
@@ -646,12 +991,15 @@ void GameRenderer::drawHandArea(const GameState& game, const UIAnimator& anim, F
     const auto& hand = game.hand();
     const bool showFocus = (game.phase() == GamePhase::Playing && focusZone == FocusZone::Hand && !anim.isScoring());
 
+    const bool ceruleanBell = (game.blindInfo().bossEffect == BossEffect::CeruleanBell);
     for (int i = 0; i < static_cast<int>(hand.size()); ++i) {
         const Card& c = hand[i];
+        if (anim.isCardHidden(c.id)) continue;
         const CardVisual* v = anim.getHandVisual(c.id);
         int cx = v ? static_cast<int>(v->x) : (136 + i * 36);
         int cy = v ? static_cast<int>(v->y) : 186;
-        drawCard(c, cx, cy, showFocus && i == cursorIdx, false, false);
+        const bool locked = ceruleanBell && (c.id == game.forcedSelectedCardId());
+        drawCard(c, cx, cy, showFocus && i == cursorIdx, false, false, game.deckType(), locked);
     }
 
     if (game.phase() == GamePhase::Playing && !anim.isScoring() && game.selectedCount() > 0) {
@@ -679,44 +1027,197 @@ void GameRenderer::drawDeckPile(const GameState& game) {
 }
 
 void GameRenderer::drawShopView(const GameState& game, const UIAnimator& anim, FocusZone focusZone, int cursorIdx) {
-    drawPanel(128, 72, 344, 170, {24, 30, 38, 240}, {214, 140, 56, 255});
+    const int shx = anim.shakeX();
+    const int shy = anim.shakeY();
+    drawPanel(128 + shx, 70 + shy, 344, 174, {24, 30, 38, 240}, {214, 140, 56, 255});
 
-    if (SDL_Texture* sign = assets_.shopSign()) {
-        const int frame = static_cast<int>(anim.time() * 4.0f) % 4;
-        SDL_Rect src{frame * 64, 0, 64, 32};
-        SDL_Rect dst{136, 78, 64, 32};
-        SDL_RenderCopy(r_, sign, &src, &dst);
-    }
-    assets_.drawText("BUY JOKERS, PLANETS & TAROTS", 336, 86, kColGold, FontSize::Small, true);
-
+    // Top row: Shop offers (Jokers, Planets, Tarots)
     const auto& offers = game.shopOffers();
-    for (int i = 0; i < static_cast<int>(offers.size()); ++i) {
+    const int nOffers = static_cast<int>(offers.size());
+    const int shopStartX = (nOffers <= 4) ? 152 : ((nOffers == 5) ? 142 : 136);
+    const int shopStep = (nOffers <= 4) ? 78 : std::max(44, (324 - kCardW) / std::max(1, nOffers - 1));
+    for (int i = 0; i < nOffers; ++i) {
         const ShopOffer& offer = offers[i];
-        const int sx = 152 + i * 78;
-        const int sy = 120;
         const bool focused = (focusZone == FocusZone::Shop && i == cursorIdx);
+        const int hoverBob = focused ? static_cast<int>(4.0f + std::sin(anim.time() * 6.0f) * 1.6f) : 0;
+        const int sx = shopStartX + i * shopStep + shx;
+        const int sy = 88 + shy;
 
         if (offer.sold) {
-            drawPanel(sx, sy - 15, kCardW, 13, {36, 40, 46, 220}, kColBorder);
-            assets_.drawText("SOLD", sx + kCardW / 2, sy - 14, kColMuted, FontSize::Tiny, true, false);
+            drawPanel(sx, sy - 13, kCardW, 12, {36, 40, 46, 220}, kColBorder);
+            assets_.drawText("SOLD", sx + kCardW / 2, sy - 13, kColMuted, FontSize::Tiny, true, false);
             drawPanel(sx, sy, kCardW, kCardH, {18, 22, 28, 180}, {46, 54, 62, 180});
         } else {
-            const bool canAfford = (game.money() >= offer.price);
-            drawPanel(sx, sy - 15, kCardW, 13,
+            const bool canAfford = (game.money() - offer.price >= game.minAllowedMoney());
+            drawPanel(sx, sy - 13, kCardW, 12,
                       canAfford ? SDL_Color{34, 78, 44, 240} : SDL_Color{82, 30, 32, 240},
                       canAfford ? kColGold : kColRed);
-            assets_.drawText("$" + std::to_string(offer.price), sx + kCardW / 2, sy - 14,
+            assets_.drawText("$" + std::to_string(offer.price), sx + kCardW / 2, sy - 13,
                              canAfford ? kColGold : kColRed, FontSize::Tiny, true, false);
 
             if (offer.type == ShopOffer::Type::Joker) {
-                drawJokerSprite(offer.jokerId, sx, sy, focused, false);
+                drawJokerSprite(offer.jokerId, sx, sy - hoverBob, focused, false, offer.edition,
+                                false, false, game.deckType(),
+                                offer.eternal, offer.perishable ? 5 : -1, offer.rental);
             } else {
-                drawConsumableSprite(offer.consumableId, sx, sy, focused);
+                drawConsumableSprite(offer.consumableId, sx, sy - hoverBob, focused);
             }
         }
     }
 
+    // Bottom row: Left = Ante Voucher, Right = 2 Booster Packs
+    assets_.drawText("VOUCHER", 174 + shx, 141 + shy, kColMuted, FontSize::Tiny, true, false);
+    assets_.drawText("BOOSTER PACKS", 364 + shx, 141 + shy, kColMuted, FontSize::Tiny, true, false);
+
+    // Voucher slot (ShopExtras index 0)
+    {
+        const int vx = 156 + shx;
+        const int vy = 155 + shy;
+        const bool focused = (focusZone == FocusZone::ShopExtras && cursorIdx == 0);
+        const int hoverBob = focused ? static_cast<int>(4.0f + std::sin(anim.time() * 6.0f) * 1.6f) : 0;
+        if (!game.hasShopVoucher() || game.shopVoucherSold()) {
+            drawPanel(vx, vy, kCardW, kCardH, {18, 22, 28, 180}, focused ? kColGold : SDL_Color{46, 54, 62, 180});
+            assets_.drawText("SOLD", vx + kCardW / 2, vy + 18, kColMuted, FontSize::Tiny, true, false);
+        } else {
+            const int vPrice = game.shopVoucherPrice();
+            const bool canAfford = (game.money() - vPrice >= game.minAllowedMoney());
+            drawPanel(vx + kCardW + 4, vy + 14, 34, 16,
+                      canAfford ? SDL_Color{34, 78, 44, 240} : SDL_Color{82, 30, 32, 240},
+                      canAfford ? kColGold : kColRed);
+            assets_.drawText("$" + std::to_string(vPrice), vx + kCardW + 21, vy + 17,
+                             canAfford ? kColGold : kColRed, FontSize::Tiny, true, false);
+            drawVoucherSprite(game.shopVoucherId(), vx, vy - hoverBob, focused);
+        }
+    }
+
+    // 2 Booster Pack slots (ShopExtras indices 1, 2)
+    const auto& packs = game.shopPacks();
+    for (int i = 0; i < static_cast<int>(packs.size()) && i < 2; ++i) {
+        const BoosterPackOffer& pk = packs[i];
+        const int bx = 294 + i * 86 + shx;
+        const int by = 155 + shy;
+        const bool focused = (focusZone == FocusZone::ShopExtras && cursorIdx == i + 1);
+        const int hoverBob = focused ? static_cast<int>(4.0f + std::sin(anim.time() * 6.0f) * 1.6f) : 0;
+        if (pk.sold) {
+            drawPanel(bx, by, kCardW, kCardH, {18, 22, 28, 180}, focused ? kColGold : SDL_Color{46, 54, 62, 180});
+            assets_.drawText("OPEN", bx + kCardW / 2, by + 18, kColMuted, FontSize::Tiny, true, false);
+        } else {
+            const bool canAfford = (game.money() - pk.price >= game.minAllowedMoney());
+            drawPanel(bx + kCardW + 4, by + 14, 30, 16,
+                      canAfford ? SDL_Color{34, 78, 44, 240} : SDL_Color{82, 30, 32, 240},
+                      canAfford ? kColGold : kColRed);
+            assets_.drawText("$" + std::to_string(pk.price), bx + kCardW + 19, by + 17,
+                             canAfford ? kColGold : kColRed, FontSize::Tiny, true, false);
+            drawBoosterSprite(pk.type, bx, by - hoverBob, focused);
+        }
+    }
+
     drawTooltipBar(game, focusZone, cursorIdx);
+}
+
+void GameRenderer::drawBoosterPackView(const GameState& game, const UIAnimator& anim, int cursorIdx) {
+    const int shx = anim.shakeX();
+    const int shy = anim.shakeY();
+    const BoosterPackDef& pdef = getBoosterPackDef(game.activePackType());
+    drawPanel(128 + shx, 70 + shy, 344, 174, {26, 22, 42, 245}, kColGold);
+
+    // Phase A: Shaking & swelling Booster Pack burst animation
+    if (anim.isPackBursting()) {
+        const float u = std::clamp(anim.packAnimTimer() / 0.34f, 0.0f, 1.0f);
+        const float scale = 1.0f + u * 0.55f;
+        const int w = static_cast<int>(kCardW * scale);
+        const int h = static_cast<int>(kCardH * scale);
+        const int jitterX = static_cast<int>(std::sin(anim.packAnimTimer() * 88.0f) * (2.5f + u * 5.0f));
+        const int jitterY = static_cast<int>(std::cos(anim.packAnimTimer() * 72.0f) * (1.5f + u * 3.0f));
+        const int cx = 300 - w / 2 + jitterX + shx;
+        const int cy = 148 - h / 2 + jitterY + shy;
+
+        // Glowing aura behind bursting pack
+        const Uint8 glowA = static_cast<Uint8>(80 + u * 160);
+        SDL_Rect aura{cx - 6, cy - 6, w + 12, h + 12};
+        SDL_SetRenderDrawColor(r_, 255, 215, 96, glowA);
+        SDL_RenderFillRect(r_, &aura);
+
+        if (SDL_Texture* tex = assets_.boosters()) {
+            SDL_Rect src{pdef.spriteCol * kCardW, pdef.spriteRow * kCardH, kCardW, kCardH};
+            SDL_Rect dst{cx, cy, w, h};
+            SDL_RenderCopy(r_, tex, &src, &dst);
+        }
+        assets_.drawText("OPENING " + std::string(pdef.name) + "...", 300, 82, kColGold, FontSize::Small, true);
+        return;
+    }
+
+    assets_.drawText(std::string(pdef.name) + "  -  Choose " + std::to_string(game.packPicksRemaining()),
+                     300 + shx, 78 + shy, kColGold, FontSize::Small, true);
+
+    const auto& choices = game.packChoices();
+    const int n = static_cast<int>(choices.size());
+    const int step = (n <= 3) ? 68 : 56;
+    const int totalW = (n > 0) ? ((n - 1) * step + kCardW) : 0;
+    const int startX = 300 - totalW / 2;
+    const int targetY = 112;
+
+    for (int i = 0; i < n; ++i) {
+        const float rev = anim.packCardReveal(i);
+        if (rev <= 0.01f) continue;
+
+        const PackChoice& ch = choices[i];
+        const bool focused = (i == cursorIdx);
+        const int hoverBob = (focused && !ch.picked)
+                                 ? static_cast<int>(5.0f + std::sin(anim.time() * 6.0f) * 1.8f)
+                                 : 0;
+        const int tx = startX + i * step;
+        const int cx = static_cast<int>(282.0f + (static_cast<float>(tx) - 282.0f) * rev) + shx;
+        const int cy = static_cast<int>(138.0f + (static_cast<float>(targetY) - 138.0f) * rev) - hoverBob + shy;
+
+        if (ch.picked) {
+            drawPanel(cx, cy, kCardW, kCardH, {18, 22, 28, 180}, {46, 54, 62, 180});
+            assets_.drawText("TAKEN", cx + kCardW / 2, cy + 18, kColMuted, FontSize::Tiny, true, false);
+            continue;
+        }
+        if (ch.kind == PackChoice::Kind::Joker) {
+            drawJokerSprite(ch.jokerId, cx, cy, focused, false, ch.edition);
+        } else if (ch.kind == PackChoice::Kind::PlayingCard) {
+            drawCard(ch.card, cx, cy, focused, false, false, game.deckType(), false);
+        } else {
+            drawConsumableSprite(ch.consumableId, cx, cy, focused);
+        }
+    }
+
+    // Focused choice tooltip
+    std::string title;
+    std::string desc;
+    if (cursorIdx >= 0 && cursorIdx < n) {
+        const PackChoice& ch = choices[cursorIdx];
+        if (ch.picked) {
+            title = "Already Taken";
+            desc = "Pick another card or skip the pack";
+        } else if (ch.kind == PackChoice::Kind::Joker) {
+            const auto& d = getJokerDef(ch.jokerId);
+            title = std::string("[Joker] ") + d.name + editionTag(ch.edition);
+            desc = d.description;
+        } else if (ch.kind == PackChoice::Kind::PlayingCard) {
+            title = std::string(ch.card.rankName()) + " of " + ch.card.suitName() + editionTag(ch.card.edition);
+            static constexpr const char* kEnhNames[9] = {"", "Bonus", "Mult", "Wild", "Glass", "Steel", "Stone", "Gold", "Lucky"};
+            static constexpr const char* kSealNames[5] = {"", "Gold Seal", "Red Seal", "Blue Seal", "Purple Seal"};
+            desc = "Add permanently to Deck";
+            if (ch.card.enhancement != Enhancement::None) desc += std::string("  [") + kEnhNames[static_cast<int>(ch.card.enhancement)] + "]";
+            if (ch.card.seal != Seal::None) desc += std::string("  [") + kSealNames[static_cast<int>(ch.card.seal)] + "]";
+        } else {
+            const auto& d = getConsumableDef(ch.consumableId);
+            const char* kTag = (d.kind == ConsumableKind::Planet) ? "[Planet] "
+                             : (d.kind == ConsumableKind::Spectral ? "[Spectral] " : "[Tarot] ");
+            title = std::string(kTag) + d.name;
+            desc = d.description;
+        }
+    }
+    if (!title.empty()) {
+        drawPanel(134 + shx, 192 + shy, 332, 48, {18, 22, 28, 242}, kColGold);
+        assets_.drawText(title, 300 + shx, 195 + shy, kColGold, FontSize::Small, true);
+        if (!desc.empty()) {
+            assets_.drawTextWrapped(desc, 300 + shx, 211 + shy, 316, kColWhite, FontSize::Small, true, true, 2);
+        }
+    }
 }
 
 void GameRenderer::drawTooltipBar(const GameState& game, FocusZone focusZone, int cursorIdx) {
@@ -727,24 +1228,55 @@ void GameRenderer::drawTooltipBar(const GameState& game, FocusZone focusZone, in
         const ShopOffer& offer = game.shopOffers()[cursorIdx];
         if (offer.sold) {
             title = "Sold Out";
-            desc = "Press /\\ to Reroll ($" + std::to_string(game.rerollCost()) + ") or [] for Next Blind";
+            desc = "Reroll ($" + std::to_string(game.rerollCost()) + ") or proceed to Next Blind";
         } else if (offer.type == ShopOffer::Type::Joker) {
             const auto& d = getJokerDef(offer.jokerId);
-            title = std::string("[Joker] ") + d.name + " ($" + std::to_string(offer.price) + ")";
+            title = std::string("[Joker] ") + d.name + editionTag(offer.edition) +
+                    " ($" + std::to_string(offer.price) + ")";
             desc = d.description;
         } else {
             const auto& d = getConsumableDef(offer.consumableId);
-            title = std::string(d.kind == ConsumableKind::Planet ? "[Planet] " : "[Tarot] ") +
-                    d.name + " ($" + std::to_string(offer.price) + ")";
+            const char* kTag = (d.kind == ConsumableKind::Planet) ? "[Planet] "
+                             : (d.kind == ConsumableKind::Spectral ? "[Spectral] " : "[Tarot] ");
+            title = std::string(kTag) + d.name + " ($" + std::to_string(offer.price) + ")";
             desc = d.description;
+        }
+    } else if (focusZone == FocusZone::ShopExtras) {
+        if (cursorIdx == 0) {
+            if (!game.hasShopVoucher() || game.shopVoucherSold()) {
+                title = "Voucher Redeemed";
+                desc = "A new Voucher will appear next Ante";
+            } else {
+                const auto& vd = getVoucherDef(game.shopVoucherId());
+                title = std::string("[Voucher] ") + vd.name + " ($" + std::to_string(game.shopVoucherPrice()) + ")";
+                desc = vd.description;
+            }
+        } else if (cursorIdx - 1 < static_cast<int>(game.shopPacks().size())) {
+            const auto& pk = game.shopPacks()[cursorIdx - 1];
+            const auto& pd = getBoosterPackDef(pk.type);
+            if (pk.sold) {
+                title = std::string(pd.name) + " (Opened)";
+                desc = "Proceed to Next Blind";
+            } else {
+                title = std::string("[Pack] ") + pd.name + " ($" + std::to_string(pk.price) + ")";
+                desc = pd.description;
+            }
         }
     } else if (focusZone == FocusZone::Jokers && cursorIdx >= 0 && cursorIdx < static_cast<int>(game.jokers().size())) {
         const auto& j = game.jokers()[cursorIdx];
-        title = std::string(j.def().name) + " (L/R: Move | /\\: Sell +$" + std::to_string(j.sellValue()) + ")";
-        desc = j.def().description;
+        if (game.phase() == GamePhase::Playing && game.blindInfo().bossEffect == BossEffect::AmberAcorn) {
+            title = "???  (Sell +$" + std::to_string(j.sellValue()) + ")";
+            desc = "Flipped & shuffled by Amber Acorn";
+        } else {
+            const bool disabled = (game.phase() == GamePhase::Playing && game.disabledJokerIndex() == cursorIdx);
+            title = std::string(j.def().name) + editionTag(j.edition) +
+                    (disabled ? " [DISABLED]" : "") +
+                    "  (Sell +$" + std::to_string(j.sellValue()) + ")";
+            desc = std::string(j.def().description) + formatJokerScaling(j);
+        }
     } else if (focusZone == FocusZone::Consumables && cursorIdx >= 0 && cursorIdx < static_cast<int>(game.consumables().size())) {
         const auto& d = getConsumableDef(game.consumables()[cursorIdx]);
-        title = std::string(d.name) + " (X: Use | /\\: Sell +$1)";
+        title = std::string(d.name) + "  (Sell +$1)";
         desc = d.description;
     } else if (!game.lastMessage().empty()) {
         title = game.lastMessage();
@@ -752,64 +1284,78 @@ void GameRenderer::drawTooltipBar(const GameState& game, FocusZone focusZone, in
 
     if (title.empty()) return;
 
-    const int ty = (game.phase() == GamePhase::Shop) ? 186 : 112;
-    drawPanel(136, ty, 328, 38, {18, 22, 28, 238}, kColGold);
-    assets_.drawText(title, 300, ty + 4, kColGold, FontSize::Small, true);
+    const bool inShop = (game.phase() == GamePhase::Shop);
+    const int ty = inShop ? 202 : 96;
+    const int th = inShop ? 40 : 54;
+    drawPanel(134, ty, 332, th, {18, 22, 28, 244}, kColGold);
+    assets_.drawText(title, 300, ty + 3, kColGold, FontSize::Small, true);
     if (!desc.empty()) {
-        assets_.drawText(desc, 300, ty + 20, kColWhite, FontSize::Tiny, true);
+        assets_.drawTextWrapped(desc, 300, ty + 18, 318, kColWhite, FontSize::Small, true, true, inShop ? 2 : 3);
     }
 }
 
 void GameRenderer::drawActionBar(const GameState& game, const UIAnimator& anim, FocusZone focusZone) {
     const bool busy = anim.isScoring();
 
+    if (game.phase() == GamePhase::BoosterPack) {
+        drawIconButton(128, 248, 120, 20, {30, 108, 210, 255}, {126, 194, 255, 255},
+                       BtnIcon::Cross, "PICK CARD", kColWhite, FontSize::Tiny);
+
+        drawIconButton(254, 248, 130, 20, {184, 52, 48, 255}, {255, 136, 128, 255},
+                       BtnIcon::Triangle, "SKIP PACK", kColWhite, FontSize::Tiny);
+
+        drawIconButton(390, 248, 82, 20, {28, 34, 42, 220}, kColBorder,
+                       BtnIcon::Circle, "INFO", kColGold, FontSize::Tiny);
+        return;
+    }
+
     if (game.phase() == GamePhase::Shop) {
-        drawPanel(128, 248, 88, 20, {30, 108, 210, 255}, {126, 194, 255, 255});
-        assets_.drawText("[ ] NEXT BLIND", 172, 252, kColWhite, FontSize::Tiny, true);
+        drawIconButton(128, 248, 88, 20, {30, 108, 210, 255}, {126, 194, 255, 255},
+                       BtnIcon::Square, "NEXT", kColWhite, FontSize::Tiny);
 
-        const bool canReroll = (game.money() >= game.rerollCost());
-        drawPanel(220, 248, 96, 20,
-                  canReroll ? SDL_Color{46, 134, 72, 255} : SDL_Color{38, 44, 52, 210},
-                  canReroll ? kColGreen : kColBorder);
-        assets_.drawText(focusZone == FocusZone::Shop
-                             ? ("/\\ REROLL $" + std::to_string(game.rerollCost()))
-                             : "/\\ SELL ITEM",
-                         268, 252, canReroll || focusZone != FocusZone::Shop ? kColWhite : kColMuted, FontSize::Tiny, true);
+        const bool canReroll = (game.money() - game.rerollCost() >= game.minAllowedMoney());
+        const bool inShopZone = (focusZone == FocusZone::Shop || focusZone == FocusZone::ShopExtras);
+        drawIconButton(220, 248, 96, 20,
+                       canReroll ? SDL_Color{46, 134, 72, 255} : SDL_Color{38, 44, 52, 210},
+                       canReroll ? kColGreen : kColBorder,
+                       BtnIcon::Triangle,
+                       inShopZone ? ("REROLL $" + std::to_string(game.rerollCost())) : "SELL",
+                       canReroll || !inShopZone ? kColWhite : kColMuted, FontSize::Tiny);
 
-        drawPanel(320, 248, 74, 20, {184, 128, 34, 255}, kColGold);
-        assets_.drawText(focusZone == FocusZone::Shop ? "X:BUY" : "X:USE", 357, 252, kColWhite, FontSize::Tiny, true);
+        drawIconButton(320, 248, 74, 20, {184, 128, 34, 255}, kColGold,
+                       BtnIcon::Cross, inShopZone ? "BUY" : "USE", kColWhite, FontSize::Tiny);
 
-        drawPanel(398, 248, 74, 20, {28, 34, 42, 220}, kColBorder);
-        assets_.drawText("UP/DN:TRAY", 435, 252, kColWhite, FontSize::Tiny, true);
+        drawIconButton(398, 248, 74, 20, {28, 34, 42, 220}, kColBorder,
+                       BtnIcon::Circle, "INFO", kColGold, FontSize::Tiny);
         return;
     }
 
     const bool playOk = game.canPlay() && !busy;
     const bool discOk = game.canDiscard() && !busy;
 
-    drawPanel(128, 248, 80, 20,
-              playOk ? SDL_Color{30, 108, 210, 255} : SDL_Color{38, 44, 52, 210},
-              playOk ? SDL_Color{126, 194, 255, 255} : kColBorder);
-    assets_.drawText("[ ] PLAY", 168, 252, playOk ? kColWhite : kColMuted, FontSize::Small, true);
+    drawIconButton(128, 248, 80, 20,
+                   playOk ? SDL_Color{30, 108, 210, 255} : SDL_Color{38, 44, 52, 210},
+                   playOk ? SDL_Color{126, 194, 255, 255} : kColBorder,
+                   BtnIcon::Square, "PLAY", playOk ? kColWhite : kColMuted, FontSize::Small);
 
-    drawPanel(212, 248, 80, 20,
-              discOk ? SDL_Color{202, 52, 46, 255} : SDL_Color{38, 44, 52, 210},
-              discOk ? SDL_Color{255, 138, 130, 255} : kColBorder);
-    assets_.drawText("/\\ DISC", 252, 252, discOk ? kColWhite : kColMuted, FontSize::Small, true);
+    drawIconButton(212, 248, 80, 20,
+                   discOk ? SDL_Color{202, 52, 46, 255} : SDL_Color{38, 44, 52, 210},
+                   discOk ? SDL_Color{255, 138, 130, 255} : kColBorder,
+                   BtnIcon::Triangle, "DISC", discOk ? kColWhite : kColMuted, FontSize::Small);
 
     const bool byRank = (game.sortMode() == SortMode::ByRank);
-    drawPanel(296, 248, 54, 20,
-              byRank ? SDL_Color{184, 128, 34, 255} : SDL_Color{34, 42, 50, 220},
-              byRank ? kColGold : kColBorder);
-    assets_.drawText("L:RANK", 323, 252, kColWhite, FontSize::Tiny, true);
+    drawIconButton(296, 248, 54, 20,
+                   byRank ? SDL_Color{184, 128, 34, 255} : SDL_Color{34, 42, 50, 220},
+                   byRank ? kColGold : kColBorder,
+                   BtnIcon::L1, "RANK", kColWhite, FontSize::Tiny);
 
-    drawPanel(354, 248, 54, 20,
-              !byRank ? SDL_Color{184, 128, 34, 255} : SDL_Color{34, 42, 50, 220},
-              !byRank ? kColGold : kColBorder);
-    assets_.drawText("R:SUIT", 381, 252, kColWhite, FontSize::Tiny, true);
+    drawIconButton(354, 248, 54, 20,
+                   !byRank ? SDL_Color{184, 128, 34, 255} : SDL_Color{34, 42, 50, 220},
+                   !byRank ? kColGold : kColBorder,
+                   BtnIcon::R1, "SUIT", kColWhite, FontSize::Tiny);
 
-    drawPanel(412, 248, 60, 20, {28, 34, 42, 220}, kColBorder);
-    assets_.drawText("UP:ITEMS", 442, 252, kColWhite, FontSize::Tiny, true);
+    drawIconButton(412, 248, 60, 20, {28, 34, 42, 220}, kColBorder,
+                   BtnIcon::Circle, "INFO", kColGold, FontSize::Tiny);
 }
 
 void GameRenderer::drawModals(const GameState& game, const UIAnimator& anim) {
@@ -823,22 +1369,408 @@ void GameRenderer::drawModals(const GameState& game, const UIAnimator& anim) {
                          300, 118, kColWhite, FontSize::Tiny, true);
         assets_.drawText("Cash Out: +$" + std::to_string(game.lastRoundPayout()),
                          300, 134, kColGold, FontSize::Medium, true);
-        drawPanel(204, 156, 192, 18, {30, 114, 212, 255}, {126, 194, 255, 255});
-        assets_.drawText("Press [X] to Enter Shop", 300, 159, kColWhite, FontSize::Small, true);
+        drawIconButton(204, 156, 192, 20, {30, 114, 212, 255}, {126, 194, 255, 255},
+                       BtnIcon::Cross, "Enter Shop", kColWhite, FontSize::Small);
     } else if (game.phase() == GamePhase::GameOver) {
         drawPanel(144, 82, 312, 96, {44, 20, 24, 248}, kColRed);
         assets_.drawText("GAME OVER", 300, 92, kColRed, FontSize::Large, true);
         assets_.drawText("Reached Ante " + std::to_string(game.ante()) + " - " + game.blindInfo().name,
                          300, 122, kColWhite, FontSize::Small, true);
-        drawPanel(164, 150, 130, 18, {196, 52, 46, 255}, {255, 140, 132, 255});
-        assets_.drawText("[X] New Run", 229, 153, kColWhite, FontSize::Tiny, true);
-        drawPanel(306, 150, 130, 18, {46, 56, 68, 255}, kColBorder);
-        assets_.drawText("[O] Main Menu", 371, 153, kColWhite, FontSize::Tiny, true);
+        drawIconButton(164, 150, 130, 20, {196, 52, 46, 255}, {255, 140, 132, 255},
+                       BtnIcon::Cross, "New Run", kColWhite, FontSize::Tiny);
+        drawIconButton(306, 150, 130, 20, {46, 56, 68, 255}, kColBorder,
+                       BtnIcon::Circle, "Main Menu", kColWhite, FontSize::Tiny);
     }
+}
+
+void GameRenderer::drawEffectsOverlay(const UIAnimator& anim) {
+    // Sparkle particles
+    for (const auto& pt : anim.particles()) {
+        const float ratio = 1.0f - std::clamp(pt.life / pt.maxLife, 0.0f, 1.0f);
+        const Uint8 a = static_cast<Uint8>(ratio * 245.0f);
+        SDL_Rect r{static_cast<int>(pt.x) - pt.size / 2, static_cast<int>(pt.y) - pt.size / 2, pt.size, pt.size};
+        SDL_SetRenderDrawColor(r_, pt.r, pt.g, pt.b, a);
+        SDL_RenderFillRect(r_, &r);
+    }
+
+    // Floating money / general popups (when not already drawn by scoring area)
+    if (!anim.isScoring()) {
+        for (const auto& p : anim.popups()) {
+            SDL_Color bg = p.isGold ? SDL_Color{154, 112, 20, 238}
+                                    : (p.isMult ? SDL_Color{206, 52, 46, 235} : SDL_Color{28, 106, 212, 235});
+            SDL_Color bd = p.isGold ? kColGold
+                                    : (p.isMult ? SDL_Color{255, 150, 140, 255} : SDL_Color{140, 206, 255, 255});
+            const int pw = std::max(34, static_cast<int>(p.text.size()) * 8 + 10);
+            const int ph = 15;
+            drawPanel(static_cast<int>(p.x) - pw / 2, static_cast<int>(p.y) - ph / 2, pw, ph, bg, bd);
+            assets_.drawText(p.text, static_cast<int>(p.x), static_cast<int>(p.y) - 6, kColWhite, FontSize::Small, true);
+        }
+    }
+
+    // Consumable Use Animation (Tarot / Planet / Spectral flying to center + glow + banner)
+    if (anim.isConsumableAnimating()) {
+        const float t = anim.consAnimTimer();
+        const ConsumableDef& def = getConsumableDef(anim.consAnimId());
+
+        float scale = 1.0f;
+        float cx = 300.0f;
+        float cy = 122.0f;
+        Uint8 alpha = 255;
+
+        if (t < 0.22f) {
+            const float u = t / 0.22f;
+            const float ease = 1.0f - (1.0f - u) * (1.0f - u);
+            cx = 400.0f + (300.0f - 400.0f) * ease;
+            cy = 34.0f + (122.0f - 34.0f) * ease;
+            scale = 1.0f + 0.45f * ease;
+        } else if (t < 0.58f) {
+            const float pulse = std::sin((t - 0.22f) * 20.0f) * 0.08f;
+            scale = 1.45f + pulse;
+            cy = 122.0f + std::sin(t * 14.0f) * 2.5f;
+        } else {
+            const float u = std::clamp((t - 0.58f) / 0.24f, 0.0f, 1.0f);
+            scale = 1.45f * (1.0f - 0.35f * u);
+            alpha = static_cast<Uint8>(255.0f * (1.0f - u));
+        }
+
+        const int w = static_cast<int>(kCardW * scale);
+        const int h = static_cast<int>(kCardH * scale);
+        const int dx = static_cast<int>(cx) - w / 2;
+        const int dy = static_cast<int>(cy) - h / 2;
+
+        SDL_Color haloCol{210, 118, 255, static_cast<Uint8>(alpha * 0.55f)};
+        if (def.kind == ConsumableKind::Planet) haloCol = {86, 186, 255, static_cast<Uint8>(alpha * 0.55f)};
+        else if (def.kind == ConsumableKind::Spectral) haloCol = {112, 146, 255, static_cast<Uint8>(alpha * 0.65f)};
+
+        SDL_Rect halo{dx - 6, dy - 6, w + 12, h + 12};
+        SDL_SetRenderDrawColor(r_, haloCol.r, haloCol.g, haloCol.b, haloCol.a);
+        SDL_RenderFillRect(r_, &halo);
+
+        if (SDL_Texture* tex = assets_.tarots()) {
+            SDL_SetTextureAlphaMod(tex, alpha);
+            SDL_Rect src{def.spriteCol * kCardW, def.spriteRow * kCardH, kCardW, kCardH};
+            SDL_Rect dst{dx, dy, w, h};
+            SDL_RenderCopy(r_, tex, &src, &dst);
+            SDL_SetTextureAlphaMod(tex, 255);
+        }
+
+        if (!anim.consAnimBanner().empty() && t > 0.14f) {
+            drawPanel(142, 166, 316, 22, {18, 22, 32, static_cast<Uint8>(alpha * 0.92f)}, kColGold);
+            assets_.drawText(anim.consAnimBanner(), 300, 171, kColGold, FontSize::Tiny, true);
+        }
+    }
+
+    // Subtle flash on burst / consumable trigger
+    if (anim.flashAlpha() > 0.02f) {
+        SDL_Rect fl{126, 6, kScreenWidth - 130, kScreenHeight - 12};
+        SDL_SetRenderDrawColor(r_, 255, 244, 210, static_cast<Uint8>(anim.flashAlpha() * 95.0f));
+        SDL_RenderFillRect(r_, &fl);
+    }
+}
+
+void GameRenderer::drawRunInfoModal(const GameState& game, const LobbyUIState& lobby) {
+    SDL_Rect bg{0, 0, kScreenWidth, kScreenHeight};
+    SDL_SetRenderDrawColor(r_, 8, 12, 18, 196);
+    SDL_RenderFillRect(r_, &bg);
+
+    const int px = 14;
+    const int py = 10;
+    const int pw = 452;
+    const int ph = 252;
+    drawPanel(px, py, pw, ph, {22, 28, 36, 250}, kColGold);
+
+    const int tab = std::clamp(lobby.runInfo.tab, 0, 2);
+    const char* tabLabels[3] = {"POKER HANDS", "DECK VIEWER", "BLINDS & RUN"};
+    const SDL_Color tabCols[3] = {
+        {32, 110, 208, 255},
+        {42, 132, 82, 255},
+        {146, 46, 78, 255},
+    };
+    for (int i = 0; i < 3; ++i) {
+        const int tx = px + 10 + i * 116;
+        const bool active = (tab == i);
+        drawPanel(tx, py + 8, 112, 20, active ? tabCols[i] : kColSubPanel, active ? kColGold : kColBorder);
+        assets_.drawText(tabLabels[i], tx + 56, py + 12, active ? kColWhite : kColMuted, FontSize::Tiny, true);
+    }
+    drawIconButton(px + pw - 90, py + 8, 80, 20, {168, 46, 44, 255}, {255, 136, 128, 255},
+                   BtnIcon::Circle, "CLOSE", kColWhite, FontSize::Tiny);
+
+    if (tab == 0) {
+        // Tab 0: All 12 Poker Hands (High Card .. Flush Five, excluding Royal Flush alias)
+        static constexpr HandType kOrder[12] = {
+            HandType::FlushFive,
+            HandType::FlushHouse,
+            HandType::FiveOfAKind,
+            HandType::StraightFlush,
+            HandType::FourOfAKind,
+            HandType::FullHouse,
+            HandType::Flush,
+            HandType::Straight,
+            HandType::ThreeOfAKind,
+            HandType::TwoPair,
+            HandType::Pair,
+            HandType::HighCard,
+        };
+        const auto& levels = game.handLevels();
+        for (int i = 0; i < 12; ++i) {
+            const HandType ht = kOrder[i];
+            const HandLevel& hl = levels[static_cast<size_t>(ht)];
+            const bool isSecret = (ht == HandType::FiveOfAKind || ht == HandType::FlushHouse || ht == HandType::FlushFive);
+            const bool hidden = isSecret && hl.timesPlayed == 0 && hl.level == 1;
+            const int ry = py + 34 + i * 16;
+
+            drawPanel(px + 10, ry, pw - 20, 15,
+                      (i % 2 == 0) ? SDL_Color{26, 33, 42, 235} : SDL_Color{20, 25, 32, 235},
+                      {46, 56, 68, 180});
+
+            // Level badge
+            const SDL_Color lvCol = (hl.level > 1) ? kColGold : kColMuted;
+            assets_.drawText("Lv." + std::to_string(hl.level), px + 34, ry + 2, lvCol, FontSize::Tiny, true, false);
+
+            // Hand name
+            assets_.drawText(hidden ? "???" : handTypeName(ht), px + 60, ry + 2,
+                             hidden ? kColMuted : kColWhite, FontSize::Tiny, false, false);
+
+            // Chips x Mult boxes
+            drawPanel(px + 224, ry + 1, 56, 13, {24, 90, 186, 240}, {100, 178, 255, 220});
+            assets_.drawText(hidden ? "?" : std::to_string(hl.chips()), px + 252, ry + 2, kColWhite, FontSize::Tiny, true, false);
+
+            assets_.drawText("x", px + 288, ry + 2, kColRed, FontSize::Tiny, true, false);
+
+            drawPanel(px + 296, ry + 1, 56, 13, {186, 44, 42, 240}, {255, 130, 124, 220});
+            assets_.drawText(hidden ? "?" : std::to_string(hl.mult()), px + 324, ry + 2, kColWhite, FontSize::Tiny, true, false);
+
+            // Times played
+            assets_.drawText("#" + std::to_string(hl.timesPlayed), px + 406, ry + 2,
+                             hl.timesPlayed > 0 ? kColGold : kColMuted, FontSize::Tiny, true, false);
+        }
+    } else if (tab == 1) {
+        // Tab 1: Deck Viewer (Remaining Draw Pile vs Full Deck)
+        const bool full = lobby.runInfo.showFullDeck;
+        const std::vector<Card>& cards = full ? game.fullDeck() : game.drawPile();
+
+        int suitCounts[4] = {0, 0, 0, 0};
+        int cellCount[4][13] = {};
+        bool cellSpecial[4][13] = {};
+        int stoneCount = 0;
+        int enhCount = 0;
+        int edCount = 0;
+        int sealCount = 0;
+        int faceCount = 0;
+        int aceCount = 0;
+
+        for (const Card& c : cards) {
+            if (c.enhancement != Enhancement::None) ++enhCount;
+            if (c.edition != Edition::Base) ++edCount;
+            if (c.seal != Seal::None) ++sealCount;
+            if (c.enhancement == Enhancement::Stone) {
+                ++stoneCount;
+                continue;
+            }
+            const int s = static_cast<int>(c.suit);
+            const int r = static_cast<int>(c.rank);
+            if (s >= 0 && s < 4 && r >= 0 && r < 13) {
+                ++suitCounts[s];
+                ++cellCount[s][r];
+                if (c.enhancement != Enhancement::None || c.edition != Edition::Base || c.seal != Seal::None) {
+                    cellSpecial[s][r] = true;
+                }
+            }
+            if (c.isFaceCard()) ++faceCount;
+            if (c.rank == Rank::Ace) ++aceCount;
+        }
+
+        // Top mode toggle & suit counts
+        const std::string modeTxt = full
+            ? ("FULL DECK (" + std::to_string(cards.size()) + ")")
+            : ("DRAW PILE (" + std::to_string(cards.size()) + "/" + std::to_string(game.fullDeck().size()) + ")");
+        drawIconButton(px + 10, py + 34, 174, 20,
+                       full ? SDL_Color{42, 118, 72, 240} : SDL_Color{32, 96, 174, 240}, kColGold,
+                       BtnIcon::Cross, modeTxt, kColWhite, FontSize::Tiny);
+
+        const char* sTag[4] = {"H:", "C:", "D:", "S:"};
+        const SDL_Color sCol[4] = {
+            {255, 96, 96, 255},
+            {96, 198, 168, 255},
+            {255, 176, 66, 255},
+            {210, 222, 240, 255},
+        };
+        for (int s = 0; s < 4; ++s) {
+            const int bx = px + 192 + s * 62;
+            drawPanel(bx, py + 34, 58, 20, kColSubPanel, sCol[s]);
+            assets_.drawText(std::string(sTag[s]) + " " + std::to_string(suitCounts[s]),
+                             bx + 29, py + 38, sCol[s], FontSize::Tiny, true);
+        }
+
+        // 4x13 Rank x Suit Matrix (Ace down to 2)
+        static constexpr const char* kRankCols[13] = {"A", "K", "Q", "J", "10", "9", "8", "7", "6", "5", "4", "3", "2"};
+        static constexpr const char* kSuitNames[4] = {"Hearts", "Clubs", "Diams", "Spades"};
+        const int gx = px + 62;
+        const int gy = py + 62;
+        const int cw = 29;
+        const int ch = 30;
+
+        for (int col = 0; col < 13; ++col) {
+            assets_.drawText(kRankCols[col], gx + col * cw + cw / 2, gy, kColGold, FontSize::Tiny, true, false);
+        }
+        for (int s = 0; s < 4; ++s) {
+            const int ry = gy + 14 + s * ch;
+            assets_.drawText(kSuitNames[s], px + 34, ry + 8, sCol[s], FontSize::Tiny, true, false);
+            for (int col = 0; col < 13; ++col) {
+                const int rankIdx = 12 - col; // Ace (12) -> Two (0)
+                const int cnt = cellCount[s][rankIdx];
+                const bool spec = cellSpecial[s][rankIdx];
+                const int cx = gx + col * cw;
+                SDL_Color fill = (cnt > 0) ? SDL_Color{30, 38, 48, 235} : SDL_Color{16, 20, 26, 180};
+                SDL_Color border = spec ? kColGold : ((cnt > 0) ? kColBorder : SDL_Color{34, 40, 48, 160});
+                drawPanel(cx + 1, ry + 1, cw - 2, ch - 4, fill, border);
+                assets_.drawText(std::to_string(cnt), cx + cw / 2, ry + 8,
+                                 cnt > 0 ? (spec ? kColGold : kColWhite) : SDL_Color{76, 86, 98, 255},
+                                 FontSize::Small, true, false);
+            }
+        }
+
+        // Bottom modifiers summary
+        drawPanel(px + 10, py + 202, pw - 20, 24, kColSubPanel, kColBorder);
+        const std::string modSummary =
+            "Aces: " + std::to_string(aceCount) +
+            "  |  Faces: " + std::to_string(faceCount) +
+            "  |  Enhanced: " + std::to_string(enhCount) +
+            "  |  Editions: " + std::to_string(edCount) +
+            "  |  Seals: " + std::to_string(sealCount) +
+            (stoneCount > 0 ? ("  |  Stone: " + std::to_string(stoneCount)) : "");
+        assets_.drawText(modSummary, kScreenWidth / 2, py + 209, kColWhite, FontSize::Tiny, true, false);
+    } else {
+        // Tab 2: Blinds & Run Summary
+        const BlindType types[3] = {BlindType::Small, BlindType::Big, BlindType::Boss};
+        const int curIdx = static_cast<int>(game.blindType());
+        for (int i = 0; i < 3; ++i) {
+            BlindInfo bi = (types[i] == BlindType::Boss)
+                               ? createBlindInfo(game.ante(), BlindType::Boss, game.currentAnteBoss())
+                               : createBlindInfo(game.ante(), types[i]);
+            if (game.deckType() == DeckType::Plasma) bi.targetScore *= 2;
+            const int bx = px + 14 + i * 144;
+            const int by = py + 38;
+            const int bw = 136;
+            const int bh = 128;
+            const bool isCur = (i == curIdx);
+            const bool isPast = (i < curIdx);
+
+            drawPanel(bx, by, bw, bh, isPast ? SDL_Color{18, 22, 28, 210} : kColSubPanel,
+                      isCur ? kColGold : kColBorder);
+            assets_.drawText(bi.name, bx + bw / 2, by + 8, isCur ? kColGold : kColWhite, FontSize::Small, true);
+            if (SDL_Texture* bChips = assets_.blindChips()) {
+                const int idx = bi.chipIconIndex;
+                SDL_Rect src{(idx % 8) * 24, (idx / 8) * 24, 24, 24};
+                SDL_Rect dst{bx + (bw - 26) / 2, by + 28, 26, 26};
+                SDL_RenderCopy(r_, bChips, &src, &dst);
+            }
+            assets_.drawText("Target: " + std::to_string(bi.targetScore), bx + bw / 2, by + 60, kColRed, FontSize::Small, true);
+            assets_.drawText("Reward: $" + std::to_string(bi.rewardMoney), bx + bw / 2, by + 78, kColGold, FontSize::Tiny, true);
+            if (i == 2 && bi.description && bi.description[0] != '\0') {
+                assets_.drawText(bi.description, bx + bw / 2, by + 94, {255, 168, 178, 255}, FontSize::Tiny, true);
+            }
+            const char* status = isPast ? "DEFEATED" : (isCur ? "CURRENT" : "UPCOMING");
+            const SDL_Color stCol = isPast ? kColGreen : (isCur ? kColGold : kColMuted);
+            assets_.drawText(status, bx + bw / 2, by + 110, stCol, FontSize::Tiny, true);
+        }
+
+        // Run summary panel
+        const DeckDef& ddef = getDeckDef(game.deckType());
+        drawPanel(px + 14, py + 174, pw - 28, 52, kColSubPanel, kColBorder);
+        assets_.drawText(std::string(ddef.name) + "  —  " + ddef.description,
+                         kScreenWidth / 2, py + 182, kColGold, FontSize::Tiny, true);
+        const std::string stats =
+            "Ante " + std::to_string(game.ante()) + "/8  |  Round " + std::to_string(game.roundNumber()) +
+            "  |  Jokers " + std::to_string(game.jokers().size()) + "/" + std::to_string(game.maxJokerSlots()) +
+            "  |  Vouchers: " + std::to_string(game.ownedVoucherCount()) +
+            "  |  Skipped: " + std::to_string(game.blindsSkippedThisRun());
+        assets_.drawText(stats, kScreenWidth / 2, py + 202, kColWhite, FontSize::Tiny, true);
+    }
+
+    drawButtonIcon(BtnIcon::L1, 74, py + ph - 18, 13);
+    drawButtonIcon(BtnIcon::R1, 88, py + ph - 18, 13);
+    assets_.drawText("Switch Tab", 104, py + ph - 16, kColMuted, FontSize::Tiny, false);
+    drawButtonIcon(BtnIcon::Cross, 184, py + ph - 18, 13);
+    assets_.drawText("Draw/Full Deck", 200, py + ph - 16, kColMuted, FontSize::Tiny, false);
+    drawButtonIcon(BtnIcon::Circle, 304, py + ph - 18, 13);
+    assets_.drawText("Close", 320, py + ph - 16, kColMuted, FontSize::Tiny, false);
+}
+
+void GameRenderer::drawPauseMenu(const GameState& game, const LobbyUIState& lobby) {
+    // Full-screen dim backdrop
+    SDL_Rect bg{0, 0, kScreenWidth, kScreenHeight};
+    SDL_SetRenderDrawColor(r_, 8, 12, 18, 188);
+    SDL_RenderFillRect(r_, &bg);
+
+    const int px = 104;
+    const int py = 20;
+    const int pw = 272;
+    const int ph = 232;
+    drawPanel(px, py, pw, ph, {22, 28, 36, 250}, kColGold);
+
+    assets_.drawText("PAUSED", kScreenWidth / 2, py + 8, kColGold, FontSize::Large, true);
+    const std::string sub = std::string(getDeckDef(game.deckType()).name) +
+                            "  |  Ante " + std::to_string(game.ante()) +
+                            "  Round " + std::to_string(game.roundNumber());
+    assets_.drawText(sub, kScreenWidth / 2, py + 30, kColMuted, FontSize::Tiny, true);
+
+    static constexpr const char* kSpeedLabels[3] = {"1x", "2x", "4x"};
+    const int spdIdx = std::clamp(lobby.pause.speedLevel, 0, 2);
+    const std::string musVal = lobby.pause.muted ? "MUTED" : (std::to_string(lobby.pause.musicVolume) + "%");
+    const std::string sfxVal = lobby.pause.muted ? "MUTED" : (std::to_string(lobby.pause.sfxVolume) + "%");
+
+    struct Row {
+        const char* label;
+        std::string value;
+        SDL_Color activeFill;
+        bool hasArrows;
+    };
+    const Row rows[6] = {
+        {"RESUME",           "",                         {34, 122, 74, 255},  false},
+        {"GAME SPEED",       kSpeedLabels[spdIdx],       {34, 96, 174, 255},  true},
+        {"MUSIC VOLUME",     musVal,                     {34, 96, 174, 255},  true},
+        {"SFX VOLUME",       sfxVal,                     {34, 96, 174, 255},  true},
+        {"NEW RUN",          "",                         {184, 114, 30, 255}, false},
+        {"SAVE & MAIN MENU", "",                         {176, 46, 44, 255},  false},
+    };
+
+    const int rx = px + 14;
+    const int rw = pw - 28;
+    const int rh = 22;
+    for (int i = 0; i < 6; ++i) {
+        const int ry = py + 48 + i * 26;
+        const bool sel = (lobby.pause.cursor == i);
+        const SDL_Color fill = sel ? rows[i].activeFill : kColSubPanel;
+        const SDL_Color border = sel ? kColGold : kColBorder;
+        drawPanel(rx, ry, rw, rh, fill, border);
+        if (sel) {
+            SDL_Rect hl{rx - 1, ry - 1, rw + 2, rh + 2};
+            SDL_SetRenderDrawColor(r_, 255, 215, 64, 255);
+            SDL_RenderDrawRect(r_, &hl);
+        }
+
+        if (rows[i].hasArrows) {
+            assets_.drawText(rows[i].label, rx + 10, ry + 5, kColWhite, FontSize::Small, false);
+            const std::string valTxt = "< " + rows[i].value + " >";
+            assets_.drawText(valTxt, rx + rw - 44, ry + 5, sel ? kColGold : kColWhite, FontSize::Small, true);
+        } else {
+            assets_.drawText(rows[i].label, rx + rw / 2, ry + 5, kColWhite, FontSize::Small, true);
+        }
+    }
+
+    drawButtonIcon(BtnIcon::Cross, 122, py + ph - 18, 13);
+    assets_.drawText("Select", 138, py + ph - 16, kColMuted, FontSize::Tiny, false);
+    drawButtonIcon(BtnIcon::Left, 186, py + ph - 18, 13);
+    drawButtonIcon(BtnIcon::Right, 200, py + ph - 18, 13);
+    assets_.drawText("Adjust", 216, py + ph - 16, kColMuted, FontSize::Tiny, false);
+    drawButtonIcon(BtnIcon::Circle, 266, py + ph - 18, 13);
+    assets_.drawText("/ START Resume", 282, py + ph - 16, kColMuted, FontSize::Tiny, false);
 }
 
 void GameRenderer::render(const GameState& game, const UIAnimator& anim,
                           FocusZone focusZone, int cursorIdx, const LobbyUIState& lobby) {
+    frameTime_ = anim.time();
     if (game.phase() == GamePhase::MainMenu) {
         drawMainMenu(anim, lobby);
         return;
@@ -853,6 +1785,12 @@ void GameRenderer::render(const GameState& game, const UIAnimator& anim,
     }
     if (game.phase() == GamePhase::BlindSelect) {
         drawBlindSelect(game, anim);
+        if (lobby.runInfo.open) {
+            drawRunInfoModal(game, lobby);
+        }
+        if (lobby.pause.open) {
+            drawPauseMenu(game, lobby);
+        }
         return;
     }
 
@@ -862,6 +1800,8 @@ void GameRenderer::render(const GameState& game, const UIAnimator& anim,
 
     if (game.phase() == GamePhase::Shop) {
         drawShopView(game, anim, focusZone, cursorIdx);
+    } else if (game.phase() == GamePhase::BoosterPack) {
+        drawBoosterPackView(game, anim, cursorIdx);
     } else {
         drawScoringArea(anim);
         drawHandArea(game, anim, focusZone, cursorIdx);
@@ -874,6 +1814,13 @@ void GameRenderer::render(const GameState& game, const UIAnimator& anim,
 
     drawActionBar(game, anim, focusZone);
     drawModals(game, anim);
+    drawEffectsOverlay(anim);
+    if (lobby.runInfo.open) {
+        drawRunInfoModal(game, lobby);
+    }
+    if (lobby.pause.open) {
+        drawPauseMenu(game, lobby);
+    }
 }
 
 } // namespace balatro::ui

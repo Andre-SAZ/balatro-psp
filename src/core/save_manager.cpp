@@ -10,8 +10,8 @@ namespace {
 
 constexpr uint32_t kProfileMagic = 0x504C5442u; // "BTLP"
 constexpr uint32_t kRunMagic = 0x524C5442u;     // "BTLR"
-constexpr uint32_t kProfileSaveVersion = 3u;
-constexpr uint32_t kRunSaveVersion = 5u;
+constexpr uint32_t kProfileSaveVersion = 4u;
+constexpr uint32_t kRunSaveVersion = 8u;
 
 template <typename T>
 void writePod(std::ofstream& out, const T& val) {
@@ -35,7 +35,7 @@ void writeCards(std::ofstream& out, const std::vector<Card>& cards) {
         writePod(out, static_cast<uint8_t>(c.seal));
         writePod(out, static_cast<int32_t>(c.bonusChips));
         writePod(out, static_cast<uint8_t>(c.selected ? 1 : 0));
-        writePod(out, static_cast<uint8_t>(c.debuffed ? 1 : 0));
+        writePod(out, static_cast<uint8_t>((c.debuffed ? 1 : 0) | (c.faceDown ? 2 : 0)));
     }
 }
 
@@ -66,7 +66,8 @@ bool readCards(std::ifstream& in, std::vector<Card>& cards, uint32_t version) {
         c.seal = static_cast<Seal>(seal <= static_cast<uint8_t>(Seal::Purple) ? seal : 0);
         c.bonusChips = bonus;
         c.selected = (sel != 0);
-        c.debuffed = (deb != 0);
+        c.debuffed = ((deb & 1u) != 0);
+        c.faceDown = ((deb & 2u) != 0);
         cards.push_back(c);
     }
     return true;
@@ -141,6 +142,10 @@ bool SaveManager::loadProfile(ProfileData& outProfile) const {
         for (size_t i = 0; i < 7; ++i) {
             tmp.discoveredConsumables[static_cast<size_t>(ConsumableId::TheEmpress) + i] = legacy[9 + i];
         }
+    } else if (version < 4u) {
+        std::array<uint8_t, 34> legacy{};
+        if (!readPod(in, legacy)) return false;
+        for (size_t i = 0; i < 34; ++i) tmp.discoveredConsumables[i] = legacy[i];
     } else {
         if (!readPod(in, tmp.discoveredConsumables)) return false;
     }
@@ -166,7 +171,8 @@ bool SaveManager::saveRun(const GameState& game) const {
     writePod(out, kRunSaveVersion);
 
     // Header preview fields
-    writePod(out, static_cast<uint8_t>(ph));
+    const GamePhase savePhase = (ph == GamePhase::BoosterPack) ? GamePhase::Shop : ph;
+    writePod(out, static_cast<uint8_t>(savePhase));
     writePod(out, static_cast<uint8_t>(game.deckType()));
     writePod(out, static_cast<int32_t>(game.ante()));
     writePod(out, static_cast<uint8_t>(game.blindType()));
@@ -250,6 +256,37 @@ bool SaveManager::saveRun(const GameState& game) const {
     writePod(out, pCount);
     for (int cid : game.playedCardIdsThisAnte()) {
         writePod(out, static_cast<int32_t>(cid));
+    }
+
+    // Vouchers & Shop Booster Packs (v6)
+    writePod(out, static_cast<uint32_t>(game.ownedVouchersMask()));
+    writePod(out, static_cast<uint8_t>(game.hasShopVoucher() ? 1 : 0));
+    writePod(out, static_cast<uint8_t>(game.shopVoucherId()));
+    writePod(out, static_cast<uint8_t>(game.shopVoucherSold() ? 1 : 0));
+    const uint32_t pkCount = static_cast<uint32_t>(game.shopPacks().size());
+    writePod(out, pkCount);
+    for (const auto& pk : game.shopPacks()) {
+        writePod(out, static_cast<uint8_t>(pk.type));
+        writePod(out, static_cast<int32_t>(pk.price));
+        writePod(out, static_cast<uint8_t>(pk.sold ? 1 : 0));
+    }
+
+    // Skip Tags (v7)
+    writePod(out, static_cast<uint8_t>(game.smallBlindTag()));
+    writePod(out, static_cast<uint8_t>(game.bigBlindTag()));
+    const uint32_t ptCount = static_cast<uint32_t>(game.pendingTags().size());
+    writePod(out, ptCount);
+    for (SkipTagId tid : game.pendingTags()) {
+        writePod(out, static_cast<uint8_t>(tid));
+    }
+
+    // Stakes, Challenges & Joker Stickers (v8)
+    writePod(out, static_cast<uint8_t>(game.stake()));
+    writePod(out, static_cast<uint8_t>(game.challenge()));
+    for (const auto& j : game.jokers()) {
+        const uint8_t flags = static_cast<uint8_t>((j.eternal ? 1 : 0) | (j.rental ? 2 : 0));
+        writePod(out, flags);
+        writePod(out, static_cast<int8_t>(j.perishableRounds));
     }
 
     out.flush();
@@ -449,6 +486,61 @@ bool SaveManager::loadRun(GameState& outGame) const {
             int32_t cid = 0;
             if (!readPod(in, cid)) return false;
             snap.playedCardIdsThisAnte.push_back(cid);
+        }
+    }
+
+    if (version >= 6u) {
+        uint32_t vMask = 0, pkCount = 0;
+        uint8_t hasV = 0, vid = 0, vSold = 0;
+        if (!readPod(in, vMask) || !readPod(in, hasV) || !readPod(in, vid) ||
+            !readPod(in, vSold) || !readPod(in, pkCount) || pkCount > 8) {
+            return false;
+        }
+        snap.ownedVouchersMask = vMask;
+        snap.hasShopVoucher = (hasV != 0);
+        snap.shopVoucherId = static_cast<VoucherId>(vid < static_cast<uint8_t>(VoucherId::Count) ? vid : 0);
+        snap.shopVoucherSold = (vSold != 0);
+        snap.shopPacks.reserve(pkCount);
+        for (uint32_t i = 0; i < pkCount; ++i) {
+            uint8_t pt = 0, ps = 0;
+            int32_t pp = 4;
+            if (!readPod(in, pt) || !readPod(in, pp) || !readPod(in, ps)) return false;
+            BoosterPackOffer po{};
+            po.type = static_cast<BoosterPackType>(pt < static_cast<uint8_t>(BoosterPackType::Count) ? pt : 0);
+            po.price = pp;
+            po.sold = (ps != 0);
+            snap.shopPacks.push_back(po);
+        }
+    }
+
+    if (version >= 7u) {
+        uint8_t st = 0, bt = 0;
+        uint32_t ptCount = 0;
+        if (!readPod(in, st) || !readPod(in, bt) || !readPod(in, ptCount) || ptCount > 16) {
+            return false;
+        }
+        snap.smallBlindTag = static_cast<SkipTagId>(st < static_cast<uint8_t>(SkipTagId::Count) ? st : 0);
+        snap.bigBlindTag = static_cast<SkipTagId>(bt < static_cast<uint8_t>(SkipTagId::Count) ? bt : 0);
+        snap.pendingTags.reserve(ptCount);
+        for (uint32_t i = 0; i < ptCount; ++i) {
+            uint8_t tid = 0;
+            if (!readPod(in, tid)) return false;
+            snap.pendingTags.push_back(static_cast<SkipTagId>(tid < static_cast<uint8_t>(SkipTagId::Count) ? tid : 0));
+        }
+    }
+
+    if (version >= 8u) {
+        uint8_t st = 0, ch = 0;
+        if (!readPod(in, st) || !readPod(in, ch)) return false;
+        snap.stake = static_cast<StakeId>(st < static_cast<uint8_t>(StakeId::Count) ? st : 0);
+        snap.challenge = static_cast<ChallengeId>(ch < static_cast<uint8_t>(ChallengeId::Count) ? ch : 0);
+        for (auto& j : snap.jokers) {
+            uint8_t flags = 0;
+            int8_t perish = -1;
+            if (!readPod(in, flags) || !readPod(in, perish)) return false;
+            j.eternal = (flags & 1u) != 0;
+            j.rental = (flags & 2u) != 0;
+            j.perishableRounds = perish;
         }
     }
 

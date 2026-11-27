@@ -17,6 +17,13 @@ void UIAnimator::reset() {
     scoringCards_.clear();
     scoringVisuals_.clear();
     handJokerEvents_.clear();
+    discardingCards_.clear();
+    discardingVisuals_.clear();
+    hiddenDrawIds_.clear();
+    dealQueue_.clear();
+    deferNewCards_ = false;
+    discardTimer_ = 0.0f;
+    dealTimer_ = 0.0f;
     popups_.clear();
     jokerPops_.fill(0.0f);
     stage_ = ScoringStage::Idle;
@@ -28,9 +35,56 @@ void UIAnimator::reset() {
     totalBannerAlpha_ = 0.0f;
 }
 
+bool UIAnimator::isCardHidden(int cardId) const {
+    return hiddenDrawIds_.find(cardId) != hiddenDrawIds_.end();
+}
+
+void UIAnimator::releaseDeferredDraws() {
+    deferNewCards_ = false;
+    if (hiddenDrawIds_.empty()) return;
+    dealQueue_.clear();
+    for (int id : hiddenDrawIds_) {
+        dealQueue_.push_back(id);
+    }
+    dealTimer_ = 0.0f;
+}
+
+void UIAnimator::startDiscard(const std::vector<Card>& discardedCards) {
+    discardingCards_ = discardedCards;
+    discardingVisuals_.clear();
+    discardingVisuals_.reserve(discardedCards.size());
+    for (size_t i = 0; i < discardedCards.size(); ++i) {
+        const Card& c = discardedCards[i];
+        CardVisual v{};
+        auto it = handVisuals_.find(c.id);
+        if (it != handVisuals_.end()) {
+            v = it->second;
+            handVisuals_.erase(it);
+        } else {
+            v.x = 200.0f + static_cast<float>(i) * 32.0f;
+            v.y = 186.0f;
+            v.initialized = true;
+        }
+        v.targetX = 520.0f + static_cast<float>(i) * 14.0f;
+        v.targetY = 148.0f - static_cast<float>(i) * 6.0f;
+        discardingVisuals_.push_back(v);
+    }
+    discardTimer_ = 0.0f;
+    deferNewCards_ = true;
+}
+
 void UIAnimator::computeHandTargets(const std::vector<Card>& hand, int cursorIdx, bool allowCursor) {
     const int n = static_cast<int>(hand.size());
     if (n == 0) return;
+
+    // Defer newly drawn cards while scoring or discarding is still playing out
+    for (const Card& c : hand) {
+        if (handVisuals_.find(c.id) == handVisuals_.end()) {
+            if (deferNewCards_) {
+                hiddenDrawIds_.insert(c.id);
+            }
+        }
+    }
 
     const int areaLeft = 128;
     const int areaWidth = 296;
@@ -42,6 +96,7 @@ void UIAnimator::computeHandTargets(const std::vector<Card>& hand, int cursorIdx
 
     for (int i = 0; i < n; ++i) {
         const Card& c = hand[i];
+        if (isCardHidden(c.id)) continue;
         CardVisual& v = handVisuals_[c.id];
 
         const float distFromCenter = (static_cast<float>(i) - mid);
@@ -69,27 +124,28 @@ void UIAnimator::computeHandTargets(const std::vector<Card>& hand, int cursorIdx
 
 void UIAnimator::update(float dt, const std::vector<Card>& hand, int cursorIdx, bool allowCursor, AudioManager* audio) {
     time_ += dt;
+    const float sdt = dt * speedMultiplier_;
 
-    chipsPulse_ = std::max(0.0f, chipsPulse_ - dt * 3.8f);
-    multPulse_ = std::max(0.0f, multPulse_ - dt * 3.8f);
+    chipsPulse_ = std::max(0.0f, chipsPulse_ - sdt * 3.8f);
+    multPulse_ = std::max(0.0f, multPulse_ - sdt * 3.8f);
     for (float& jp : jokerPops_) {
-        jp = std::max(0.0f, jp - dt * 4.2f);
+        jp = std::max(0.0f, jp - sdt * 4.2f);
     }
 
     computeHandTargets(hand, cursorIdx, allowCursor);
-    const float smooth = std::min(1.0f, dt * 14.0f);
+    const float smooth = std::min(1.0f, sdt * 14.0f);
     for (const Card& c : hand) {
         auto it = handVisuals_.find(c.id);
         if (it != handVisuals_.end()) {
             it->second.x = Lerp(it->second.x, it->second.targetX, smooth);
             it->second.y = Lerp(it->second.y, it->second.targetY, smooth);
-            it->second.pop = std::max(0.0f, it->second.pop - dt * 5.0f);
+            it->second.pop = std::max(0.0f, it->second.pop - sdt * 5.0f);
         }
     }
 
     for (auto it = popups_.begin(); it != popups_.end();) {
-        it->life += dt;
-        it->y += it->vy * dt;
+        it->life += sdt;
+        it->y += it->vy * sdt;
         it->vy *= 0.94f;
         if (it->life >= it->maxLife) {
             it = popups_.erase(it);
@@ -99,14 +155,198 @@ void UIAnimator::update(float dt, const std::vector<Card>& hand, int cursorIdx, 
     }
 
     if (stage_ != ScoringStage::Idle) {
-        updateScoring(dt, audio);
+        updateScoring(sdt, audio);
     }
+
+    // Update Discard fly-off animation
+    if (!discardingCards_.empty()) {
+        discardTimer_ += sdt;
+        const float dSmooth = std::min(1.0f, sdt * 16.0f);
+        for (auto& dv : discardingVisuals_) {
+            dv.x = Lerp(dv.x, dv.targetX, dSmooth);
+            dv.y = Lerp(dv.y, dv.targetY, dSmooth);
+        }
+        if (discardTimer_ >= 0.24f) {
+            discardingCards_.clear();
+            discardingVisuals_.clear();
+            releaseDeferredDraws();
+        }
+    }
+
+    // Staggered dealing of newly drawn cards from the Deck pile
+    if (!deferNewCards_ && !dealQueue_.empty()) {
+        dealTimer_ -= sdt;
+        while (!dealQueue_.empty() && dealTimer_ <= 0.0f) {
+            const int cid = dealQueue_.front();
+            dealQueue_.erase(dealQueue_.begin());
+            hiddenDrawIds_.erase(cid);
+            CardVisual& v = handVisuals_[cid];
+            v.x = 434.0f;
+            v.y = 180.0f;
+            v.targetX = 434.0f;
+            v.targetY = 180.0f;
+            v.initialized = true;
+            if (audio) audio->play(Sfx::CardSlide);
+            dealTimer_ += 0.065f;
+        }
+    }
+
+    // Update particles
+    for (auto it = particles_.begin(); it != particles_.end();) {
+        it->life += sdt;
+        it->x += it->vx * sdt;
+        it->y += it->vy * sdt;
+        it->vy += 95.0f * sdt; // light gravity
+        if (it->life >= it->maxLife) {
+            it = particles_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    if (shakeTimer_ > 0.0f) {
+        shakeTimer_ = std::max(0.0f, shakeTimer_ - dt);
+    }
+    if (flashAlpha_ > 0.0f) {
+        flashAlpha_ = std::max(0.0f, flashAlpha_ - dt * 3.8f);
+    }
+
+    // Update Pack Open animation
+    if (packAnimActive_) {
+        packAnimTimer_ += sdt;
+        if (!packBurstFired_ && packAnimTimer_ >= 0.34f) {
+            packBurstFired_ = true;
+            flashAlpha_ = 0.85f;
+            triggerShake(4.0f, 0.18f);
+            spawnBurst(300.0f, 134.0f, 20, 255, 214, 78);
+            spawnBurst(300.0f, 134.0f, 12, 186, 120, 255);
+            if (audio) audio->play(Sfx::Tarot);
+        }
+        if (packAnimTimer_ >= 0.90f) {
+            packAnimActive_ = false;
+        }
+    }
+
+    // Update Consumable Use animation
+    if (consAnimActive_) {
+        consAnimTimer_ += sdt;
+        if (consAnimTimer_ >= 0.82f) {
+            consAnimActive_ = false;
+        }
+    }
+}
+
+void UIAnimator::startPackOpen(BoosterPackType type) {
+    packAnimActive_ = true;
+    packBurstFired_ = false;
+    packAnimType_ = type;
+    packAnimTimer_ = 0.0f;
+    triggerShake(2.2f, 0.28f);
+}
+
+void UIAnimator::skipPackOpen() {
+    packAnimActive_ = false;
+    packBurstFired_ = true;
+    packAnimTimer_ = 1.0f;
+}
+
+float UIAnimator::packCardReveal(int cardIdx) const {
+    if (!packAnimActive_) return 1.0f;
+    if (packAnimTimer_ < 0.34f) return 0.0f;
+    const float localT = packAnimTimer_ - 0.34f - static_cast<float>(cardIdx) * 0.055f;
+    if (localT <= 0.0f) return 0.0f;
+    const float u = std::min(1.0f, localT / 0.24f);
+    // Smooth ease-out cubic
+    const float inv = 1.0f - u;
+    return 1.0f - inv * inv * inv;
+}
+
+void UIAnimator::startConsumableUse(ConsumableId id, const std::string& banner) {
+    consAnimActive_ = true;
+    consAnimId_ = id;
+    consAnimTimer_ = 0.0f;
+    consAnimBanner_ = banner;
+    flashAlpha_ = 0.45f;
+    triggerShake(3.0f, 0.16f);
+
+    const ConsumableDef& d = getConsumableDef(id);
+    if (d.kind == ConsumableKind::Planet) {
+        spawnBurst(300.0f, 124.0f, 18, 96, 198, 255);
+    } else if (d.kind == ConsumableKind::Spectral) {
+        spawnBurst(300.0f, 124.0f, 20, 124, 154, 255);
+        spawnBurst(300.0f, 124.0f, 10, 255, 224, 102);
+    } else {
+        spawnBurst(300.0f, 124.0f, 18, 212, 118, 255);
+    }
+    popAllHandCards();
+}
+
+void UIAnimator::triggerShake(float strength, float duration) {
+    if (strength >= shakeStrength_ || shakeTimer_ <= 0.0f) {
+        shakeStrength_ = strength;
+        shakeTimer_ = duration;
+    }
+}
+
+void UIAnimator::spawnBurst(float x, float y, int count, uint8_t r, uint8_t g, uint8_t b) {
+    if (particles_.size() > 64) return;
+    for (int i = 0; i < count; ++i) {
+        const float angle = (static_cast<float>(i) / static_cast<float>(std::max(1, count))) * 6.28318f +
+                            std::sin(time_ * 17.0f + static_cast<float>(i)) * 0.35f;
+        const float spd = 48.0f + static_cast<float>((i * 37) % 72);
+        SparkParticle p{};
+        p.x = x;
+        p.y = y;
+        p.vx = std::cos(angle) * spd;
+        p.vy = std::sin(angle) * spd - 28.0f;
+        p.life = 0.0f;
+        p.maxLife = 0.36f + static_cast<float>((i * 19) % 24) * 0.01f;
+        p.size = (i % 3 == 0) ? 4 : 2;
+        p.r = r;
+        p.g = g;
+        p.b = b;
+        particles_.push_back(p);
+    }
+}
+
+void UIAnimator::notifyMoneyChange(int delta) {
+    if (delta == 0) return;
+    FloatingPopup p{};
+    p.x = 62.0f;
+    p.y = 212.0f;
+    p.vy = -26.0f;
+    p.life = 0.0f;
+    p.maxLife = 0.90f;
+    p.text = (delta > 0 ? "+$" : "-$") + std::to_string(std::abs(delta));
+    p.isMult = (delta < 0);
+    p.isGold = (delta > 0);
+    popups_.push_back(p);
+    if (delta > 0) {
+        spawnBurst(62.0f, 218.0f, 8, 255, 214, 72);
+    }
+}
+
+void UIAnimator::popAllHandCards() {
+    for (auto& kv : handVisuals_) {
+        kv.second.pop = 1.0f;
+    }
+}
+
+int UIAnimator::shakeX() const {
+    if (shakeTimer_ <= 0.0f) return 0;
+    return static_cast<int>(std::sin(time_ * 95.0f) * shakeStrength_);
+}
+
+int UIAnimator::shakeY() const {
+    if (shakeTimer_ <= 0.0f) return 0;
+    return static_cast<int>(std::cos(time_ * 110.0f) * shakeStrength_ * 0.7f);
 }
 
 void UIAnimator::startScoring(const std::vector<Card>& playedCards,
                               const ScoreBreakdown& breakdown,
                               int64_t scoreBefore,
                               int64_t scoreAfter) {
+    deferNewCards_ = true;
     scoringCards_ = playedCards;
     scoringVisuals_.clear();
     scoringVisuals_.resize(playedCards.size());
@@ -169,6 +409,7 @@ void UIAnimator::skipScoring() {
     jokerPops_.fill(0.0f);
     activePlayedIdx_ = -1;
     totalBannerAlpha_ = 0.0f;
+    releaseDeferredDraws();
 }
 
 bool UIAnimator::isScoringCard(int playedIdx) const {
@@ -340,6 +581,7 @@ void UIAnimator::updateScoring(float dt, AudioManager* audio) {
             handJokerEvents_.clear();
             activePlayedIdx_ = -1;
             totalBannerAlpha_ = 0.0f;
+            releaseDeferredDraws();
         }
     }
 }

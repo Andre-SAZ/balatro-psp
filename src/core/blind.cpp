@@ -58,14 +58,21 @@ const BossMeta& findBossMeta(BossEffect effect) {
 
 } // namespace
 
-int64_t getAnteBaseChips(int ante) {
-    static constexpr int64_t kAnteBase[8] = {
+int64_t getAnteBaseChips(int ante, int stakeLevel) {
+    static constexpr int64_t kWhiteBase[8] = {
         300, 800, 2000, 5000, 11000, 20000, 35000, 50000
     };
-    if (ante <= 1) return kAnteBase[0];
-    if (ante <= 8) return kAnteBase[ante - 1];
+    static constexpr int64_t kGreenBase[8] = {
+        300, 900, 2600, 8000, 20000, 36000, 60000, 100000
+    };
+    static constexpr int64_t kPurpleBase[8] = {
+        300, 1000, 3200, 9000, 25000, 60000, 110000, 200000
+    };
+    const int64_t* table = (stakeLevel >= 5) ? kPurpleBase : ((stakeLevel >= 2) ? kGreenBase : kWhiteBase);
+    if (ante <= 1) return table[0];
+    if (ante <= 8) return table[ante - 1];
 
-    int64_t score = kAnteBase[7];
+    int64_t score = table[7];
     for (int a = 9; a <= ante; ++a) {
         score = score * 2 + (score / 5);
     }
@@ -104,20 +111,20 @@ BossEffect rollRandomBoss(int ante, uint32_t usedBossMask, std::mt19937& rng) {
     return pool[dist(rng)];
 }
 
-BlindInfo createBlindInfo(int ante, BlindType type, BossEffect forcedBoss) {
+BlindInfo createBlindInfo(int ante, BlindType type, BossEffect forcedBoss, int stakeLevel) {
     BlindInfo info{};
     info.ante = ante < 1 ? 1 : ante;
     info.type = type;
     info.bossEffect = BossEffect::None;
 
-    const int64_t base = getAnteBaseChips(info.ante);
+    const int64_t base = getAnteBaseChips(info.ante, stakeLevel);
 
     switch (type) {
         case BlindType::Small:
             info.name = "Small Blind";
             info.description = "No special effect";
             info.targetScore = base;
-            info.rewardMoney = 3;
+            info.rewardMoney = (stakeLevel >= 1) ? 0 : 3; // Red Stake+: $0 Small Blind reward
             info.chipIconIndex = 0;
             break;
         case BlindType::Big:
@@ -142,9 +149,9 @@ BlindInfo createBlindInfo(int ante, BlindType type, BossEffect forcedBoss) {
     return info;
 }
 
-BlindInfo createBlindInfo(int ante, BlindType type) {
+BlindInfo createBlindInfo(int ante, BlindType type, int stakeLevel) {
     if (type != BlindType::Boss) {
-        return createBlindInfo(ante, type, BossEffect::None);
+        return createBlindInfo(ante, type, BossEffect::None, stakeLevel);
     }
     static constexpr BossEffect kDefaultCycle[8] = {
         BossEffect::TheHook,
@@ -157,7 +164,7 @@ BlindInfo createBlindInfo(int ante, BlindType type) {
         BossEffect::VioletVessel
     };
     const int effAnte = ante < 1 ? 1 : ante;
-    return createBlindInfo(effAnte, BlindType::Boss, kDefaultCycle[(effAnte - 1) % 8]);
+    return createBlindInfo(effAnte, BlindType::Boss, kDefaultCycle[(effAnte - 1) % 8], stakeLevel);
 }
 
 bool isCardDebuffedByBlind(const Card& card, const BlindInfo& blind, bool pareidolia, bool smeared) {

@@ -58,12 +58,12 @@ struct BlindInfo {
     int chipIconIndex = 0; // Index in blind_chips.png (8x4 grid)
 };
 
-int64_t getAnteBaseChips(int ante);
+int64_t getAnteBaseChips(int ante, int stakeLevel = 0);
 bool isFinisherBoss(BossEffect effect);
 int bossMinAnte(BossEffect effect);
 BossEffect rollRandomBoss(int ante, uint32_t usedBossMask, std::mt19937& rng);
-BlindInfo createBlindInfo(int ante, BlindType type);
-BlindInfo createBlindInfo(int ante, BlindType type, BossEffect forcedBoss);
+BlindInfo createBlindInfo(int ante, BlindType type, int stakeLevel = 0);
+BlindInfo createBlindInfo(int ante, BlindType type, BossEffect forcedBoss, int stakeLevel = 0);
 bool isCardDebuffedByBlind(const Card& card,
                            const BlindInfo& blind,
                            bool pareidolia = false,

@@ -67,6 +67,7 @@ struct Card {
     int bonusChips = 0;
     bool selected = false;
     bool debuffed = false;
+    bool faceDown = false;
 
     int baseChips() const {
         if (enhancement == Enhancement::Stone) {
