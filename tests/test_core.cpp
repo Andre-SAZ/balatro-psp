@@ -369,6 +369,24 @@ int main() {
 
             slotSm.deleteSlot(0);
             slotSm.deleteSlot(1);
+
+            // Verify all 150 Joker names & descriptions are clean (no raw "j_" names or "?" placeholders)
+            for (int jid = 0; jid < totalJokerCount(); ++jid) {
+                const JokerDef& jd = getJokerDef(static_cast<JokerId>(jid));
+                assert(jd.name != nullptr && jd.name[0] != '\0');
+                assert(!(jd.name[0] == 'j' && jd.name[1] == '_'));
+                assert(std::string(jd.description).find('?') == std::string::npos);
+                assert(std::string(jd.description).find("...") == std::string::npos);
+            }
+
+            // Verify Constellation scales X0.1 Mult on Planet use
+            GameState cg;
+            cg.startNewRun(999u, DeckType::Red);
+            assert(cg.addJoker(JokerId::J_Constellation));
+            assert(cg.jokers()[0].xMultHundredths == 100);
+            assert(cg.addConsumable(ConsumableId::Mercury));
+            assert(cg.useConsumable(0));
+            assert(cg.jokers()[0].xMultHundredths == 110);
         }
     }
 

@@ -454,24 +454,47 @@ void GameState::startBlind(int ante, BlindType type, BossEffect forcedBoss) {
 
     // Randomize per-round target suits/ranks/hands for stateful Jokers
     {
+        std::uniform_int_distribution<int> suitStep(1, 3);
         std::uniform_int_distribution<int> suitDist(0, 3);
         std::uniform_int_distribution<int> rankDist(0, 12);
         std::uniform_int_distribution<int> handDist(static_cast<int>(HandType::HighCard),
                                                     static_cast<int>(HandType::StraightFlush));
+        std::vector<int> deckSuits;
+        std::vector<int> deckRanks;
+        std::vector<int> deckCodes;
+        for (const Card& dc : fullDeck_) {
+            if (dc.enhancement != Enhancement::Stone) {
+                deckSuits.push_back(static_cast<int>(dc.suit));
+                deckRanks.push_back(static_cast<int>(dc.rank));
+                deckCodes.push_back(static_cast<int>(dc.suit) * 13 + static_cast<int>(dc.rank));
+            }
+        }
         for (auto& j : jokers_) {
-            if (j.id == JokerId::J_Castle || j.id == JokerId::J_Ancient) {
-                j.targetSuitOrRank = suitDist(rng_);
-            } else if (j.id == JokerId::J_Mail) {
-                j.targetSuitOrRank = rankDist(rng_);
-            } else if (j.id == JokerId::J_TodoList) {
-                j.targetSuitOrRank = handDist(rng_);
-            } else if (j.id == JokerId::J_Idol) {
-                std::vector<int> deckCodes;
-                for (const Card& dc : fullDeck_) {
-                    if (dc.enhancement != Enhancement::Stone) {
-                        deckCodes.push_back(static_cast<int>(dc.suit) * 13 + static_cast<int>(dc.rank));
-                    }
+            if (j.id == JokerId::J_Ancient) {
+                j.targetSuitOrRank = (std::max<int32_t>(0, j.targetSuitOrRank) + suitStep(rng_)) % 4;
+            } else if (j.id == JokerId::J_Castle) {
+                if (!deckSuits.empty()) {
+                    std::uniform_int_distribution<size_t> dDist(0, deckSuits.size() - 1);
+                    j.targetSuitOrRank = deckSuits[dDist(rng_)];
+                } else {
+                    j.targetSuitOrRank = suitDist(rng_);
                 }
+            } else if (j.id == JokerId::J_Mail) {
+                if (!deckRanks.empty()) {
+                    std::uniform_int_distribution<size_t> dDist(0, deckRanks.size() - 1);
+                    j.targetSuitOrRank = deckRanks[dDist(rng_)];
+                } else {
+                    j.targetSuitOrRank = rankDist(rng_);
+                }
+            } else if (j.id == JokerId::J_TodoList) {
+                int nextH = handDist(rng_);
+                if (nextH == j.targetSuitOrRank) {
+                    nextH = static_cast<int>(HandType::HighCard) +
+                            ((nextH - static_cast<int>(HandType::HighCard) + 1) %
+                             (static_cast<int>(HandType::StraightFlush) - static_cast<int>(HandType::HighCard) + 1));
+                }
+                j.targetSuitOrRank = nextH;
+            } else if (j.id == JokerId::J_Idol) {
                 if (!deckCodes.empty()) {
                     std::uniform_int_distribution<size_t> dDist(0, deckCodes.size() - 1);
                     j.targetSuitOrRank = deckCodes[dDist(rng_)];
@@ -2170,7 +2193,19 @@ int GameState::maxConsumableSlots() const {
 bool GameState::addJoker(JokerId id, Edition edition) {
     const int effectiveMax = maxJokerSlots() + (edition == Edition::Negative ? 1 : 0);
     if (static_cast<int>(jokers_.size()) >= effectiveMax) return false;
-    jokers_.push_back(JokerInstance{id, edition});
+    JokerInstance ji{id, edition};
+    if (id == JokerId::J_Ancient || id == JokerId::J_Castle) {
+        ji.targetSuitOrRank = std::uniform_int_distribution<int>(0, 3)(rng_);
+    } else if (id == JokerId::J_Mail) {
+        ji.targetSuitOrRank = std::uniform_int_distribution<int>(0, 12)(rng_);
+    } else if (id == JokerId::J_TodoList) {
+        ji.targetSuitOrRank = std::uniform_int_distribution<int>(
+            static_cast<int>(HandType::HighCard), static_cast<int>(HandType::StraightFlush))(rng_);
+    } else if (id == JokerId::J_Idol && !fullDeck_.empty()) {
+        const Card& dc = fullDeck_[std::uniform_int_distribution<size_t>(0, fullDeck_.size() - 1)(rng_)];
+        ji.targetSuitOrRank = static_cast<int>(dc.suit) * 13 + static_cast<int>(dc.rank);
+    }
+    jokers_.push_back(ji);
     return true;
 }
 
@@ -2628,6 +2663,17 @@ bool GameState::buyShopOffer(int offerIdx) {
         ji.eternal = offer.eternal;
         ji.perishableRounds = offer.perishable ? 5 : -1;
         ji.rental = offer.rental;
+        if (ji.id == JokerId::J_Ancient || ji.id == JokerId::J_Castle) {
+            ji.targetSuitOrRank = std::uniform_int_distribution<int>(0, 3)(rng_);
+        } else if (ji.id == JokerId::J_Mail) {
+            ji.targetSuitOrRank = std::uniform_int_distribution<int>(0, 12)(rng_);
+        } else if (ji.id == JokerId::J_TodoList) {
+            ji.targetSuitOrRank = std::uniform_int_distribution<int>(
+                static_cast<int>(HandType::HighCard), static_cast<int>(HandType::StraightFlush))(rng_);
+        } else if (ji.id == JokerId::J_Idol && !fullDeck_.empty()) {
+            const Card& dc = fullDeck_[std::uniform_int_distribution<size_t>(0, fullDeck_.size() - 1)(rng_)];
+            ji.targetSuitOrRank = static_cast<int>(dc.suit) * 13 + static_cast<int>(dc.rank);
+        }
         jokers_.push_back(ji);
         lastMessage_ = std::string("Bought ") + getJokerDef(offer.jokerId).name + "!";
         return true;

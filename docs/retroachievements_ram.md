@@ -74,53 +74,53 @@ To make authoring a RetroAchievements set straightforward without chasing pointe
 
 | ID | Joker | ID | Joker | ID | Joker |
 | --- | --- | --- | --- | --- | --- |
-| `1` | j_joker | `51` | j_dna | `101` | j_walkie_talkie |
-| `2` | j_greedy_joker | `52` | j_splash | `102` | j_selzer |
-| `3` | j_lusty_joker | `53` | j_blue_joker | `103` | j_castle |
-| `4` | j_wrathful_joker | `54` | j_sixth_sense | `104` | j_smiley |
-| `5` | j_gluttenous_joker | `55` | j_constellation | `105` | j_campfire |
-| `6` | j_jolly | `56` | j_hiker | `106` | j_ticket |
-| `7` | j_zany | `57` | j_faceless | `107` | j_mr_bones |
-| `8` | j_mad | `58` | j_green_joker | `108` | j_acrobat |
-| `9` | j_crazy | `59` | j_superposition | `109` | j_sock_and_buskin |
-| `10` | j_droll | `60` | j_todo_list | `110` | j_swashbuckler |
-| `11` | j_sly | `61` | j_cavendish | `111` | j_troubadour |
-| `12` | j_wily | `62` | j_card_sharp | `112` | j_certificate |
-| `13` | j_clever | `63` | j_red_card | `113` | j_smeared |
-| `14` | j_devious | `64` | j_madness | `114` | j_throwback |
-| `15` | j_crafty | `65` | j_square | `115` | j_hanging_chad |
-| `16` | j_half | `66` | j_seance | `116` | j_rough_gem |
-| `17` | j_stencil | `67` | j_riff_raff | `117` | j_bloodstone |
-| `18` | j_four_fingers | `68` | j_vampire | `118` | j_arrowhead |
-| `19` | j_mime | `69` | j_shortcut | `119` | j_onyx_agate |
-| `20` | j_credit_card | `70` | j_hologram | `120` | j_glass |
-| `21` | j_ceremonial | `71` | j_vagabond | `121` | j_ring_master |
-| `22` | j_banner | `72` | j_baron | `122` | j_flower_pot |
-| `23` | j_mystic_summit | `73` | j_cloud_9 | `123` | j_blueprint |
-| `24` | j_marble | `74` | j_rocket | `124` | j_wee |
-| `25` | j_loyalty_card | `75` | j_obelisk | `125` | j_merry_andy |
-| `26` | j_8_ball | `76` | j_midas_mask | `126` | j_oops |
-| `27` | j_misprint | `77` | j_luchador | `127` | j_idol |
-| `28` | j_dusk | `78` | j_photograph | `128` | j_seeing_double |
-| `29` | j_raised_fist | `79` | j_gift | `129` | j_matador |
-| `30` | j_chaos | `80` | j_turtle_bean | `130` | j_hit_the_road |
-| `31` | j_fibonacci | `81` | j_erosion | `131` | j_duo |
-| `32` | j_steel_joker | `82` | j_reserved_parking | `132` | j_trio |
-| `33` | j_scary_face | `83` | j_mail | `133` | j_family |
-| `34` | j_abstract | `84` | j_to_the_moon | `134` | j_order |
-| `35` | j_delayed_grat | `85` | j_hallucination | `135` | j_tribe |
-| `36` | j_hack | `86` | j_fortune_teller | `136` | j_stuntman |
-| `37` | j_pareidolia | `87` | j_juggler | `137` | j_invisible |
-| `38` | j_gros_michel | `88` | j_drunkard | `138` | j_brainstorm |
-| `39` | j_even_steven | `89` | j_stone | `139` | j_satellite |
-| `40` | j_odd_todd | `90` | j_golden | `140` | j_shoot_the_moon |
-| `41` | j_scholar | `91` | j_lucky_cat | `141` | j_drivers_license |
-| `42` | j_business | `92` | j_baseball | `142` | j_cartomancer |
-| `43` | j_supernova | `93` | j_bull | `143` | j_astronomer |
-| `44` | j_ride_the_bus | `94` | j_diet_cola | `144` | j_burnt |
-| `45` | j_space | `95` | j_trading | `145` | j_bootstraps |
-| `46` | j_egg | `96` | j_flash | `146` | j_caino |
-| `47` | j_burglar | `97` | j_popcorn | `147` | j_triboulet |
-| `48` | j_blackboard | `98` | j_trousers | `148` | j_yorick |
-| `49` | j_runner | `99` | j_ancient | `149` | j_chicot |
-| `50` | j_ice_cream | `100` | j_ramen | `150` | j_perkeo |
+| `1` | Joker | `51` | DNA | `101` | Walkie Talkie |
+| `2` | Greedy Joker | `52` | Splash | `102` | Seltzer |
+| `3` | Lusty Joker | `53` | Blue Joker | `103` | Castle |
+| `4` | Wrathful Joker | `54` | Sixth Sense | `104` | Smiley Face |
+| `5` | Gluttonous Joker | `55` | Constellation | `105` | Campfire |
+| `6` | Jolly Joker | `56` | Hiker | `106` | Golden Ticket |
+| `7` | Zany Joker | `57` | Faceless Joker | `107` | Mr. Bones |
+| `8` | Mad Joker | `58` | Green Joker | `108` | Acrobat |
+| `9` | Crazy Joker | `59` | Superposition | `109` | Sock and Buskin |
+| `10` | Droll Joker | `60` | To Do List | `110` | Swashbuckler |
+| `11` | Sly Joker | `61` | Cavendish | `111` | Troubadour |
+| `12` | Wily Joker | `62` | Card Sharp | `112` | Certificate |
+| `13` | Clever Joker | `63` | Red Card | `113` | Smeared Joker |
+| `14` | Devious Joker | `64` | Madness | `114` | Throwback |
+| `15` | Crafty Joker | `65` | Square Joker | `115` | Hanging Chad |
+| `16` | Half Joker | `66` | Seance | `116` | Rough Gem |
+| `17` | Joker Stencil | `67` | Riff-Raff | `117` | Bloodstone |
+| `18` | Four Fingers | `68` | Vampire | `118` | Arrowhead |
+| `19` | Mime | `69` | Shortcut | `119` | Onyx Agate |
+| `20` | Credit Card | `70` | Hologram | `120` | Glass Joker |
+| `21` | Ceremonial Dagger | `71` | Vagabond | `121` | Showman |
+| `22` | Banner | `72` | Baron | `122` | Flower Pot |
+| `23` | Mystic Summit | `73` | Cloud 9 | `123` | Blueprint |
+| `24` | Marble Joker | `74` | Rocket | `124` | Wee Joker |
+| `25` | Loyalty Card | `75` | Obelisk | `125` | Merry Andy |
+| `26` | 8 Ball | `76` | Midas Mask | `126` | Oops! All 6s |
+| `27` | Misprint | `77` | Luchador | `127` | The Idol |
+| `28` | Dusk | `78` | Photograph | `128` | Seeing Double |
+| `29` | Raised Fist | `79` | Gift Card | `129` | Matador |
+| `30` | Chaos the Clown | `80` | Turtle Bean | `130` | Hit the Road |
+| `31` | Fibonacci | `81` | Erosion | `131` | The Duo |
+| `32` | Steel Joker | `82` | Reserved Parking | `132` | The Trio |
+| `33` | Scary Face | `83` | Mail-In Rebate | `133` | The Family |
+| `34` | Abstract Joker | `84` | To the Moon | `134` | The Order |
+| `35` | Delayed Gratification | `85` | Hallucination | `135` | The Tribe |
+| `36` | Hack | `86` | Fortune Teller | `136` | Stuntman |
+| `37` | Pareidolia | `87` | Juggler | `137` | Invisible Joker |
+| `38` | Gros Michel | `88` | Drunkard | `138` | Brainstorm |
+| `39` | Even Steven | `89` | Stone Joker | `139` | Satellite |
+| `40` | Odd Todd | `90` | Golden Joker | `140` | Shoot the Moon |
+| `41` | Scholar | `91` | Lucky Cat | `141` | Driver's License |
+| `42` | Business Card | `92` | Baseball Card | `142` | Cartomancer |
+| `43` | Supernova | `93` | Bull | `143` | Astronomer |
+| `44` | Ride the Bus | `94` | Diet Cola | `144` | Burnt Joker |
+| `45` | Space Joker | `95` | Trading Card | `145` | Bootstraps |
+| `46` | Egg | `96` | Flash Card | `146` | Canio |
+| `47` | Burglar | `97` | Popcorn | `147` | Triboulet |
+| `48` | Blackboard | `98` | Spare Trousers | `148` | Yorick |
+| `49` | Runner | `99` | Ancient Joker | `149` | Chicot |
+| `50` | Ice Cream | `100` | Ramen | `150` | Perkeo |

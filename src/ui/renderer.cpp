@@ -27,7 +27,10 @@ const char* editionTag(Edition ed) {
     }
 }
 
-std::string formatJokerScaling(const JokerInstance& j) {
+std::string formatJokerScaling(const JokerInstance& j, const GameState* game = nullptr) {
+    static constexpr const char* kSuitNames[4] = {"Spades", "Hearts", "Clubs", "Diamonds"};
+    static constexpr const char* kRankNames[13] = {"2", "3", "4", "5", "6", "7", "8", "9", "10", "Jack", "Queen", "King", "Ace"};
+
     std::string out;
     if (j.bonusChips != 0) {
         out += " [+" + std::to_string(j.bonusChips) + " Chips]";
@@ -39,6 +42,112 @@ std::string formatJokerScaling(const JokerInstance& j) {
         const int whole = j.xMultHundredths / 100;
         const int frac = std::abs(j.xMultHundredths % 100);
         out += " [X" + std::to_string(whole) + "." + (frac < 10 ? "0" : "") + std::to_string(frac) + "]";
+    }
+
+    switch (j.id) {
+        case JokerId::J_Ancient:
+        case JokerId::J_Castle: {
+            const int s = (j.targetSuitOrRank >= 0 && j.targetSuitOrRank < 4) ? j.targetSuitOrRank : 0;
+            out += std::string(" [Suit: ") + kSuitNames[s] + "]";
+            break;
+        }
+        case JokerId::J_Mail: {
+            const int r = (j.targetSuitOrRank >= 0 && j.targetSuitOrRank < 13) ? j.targetSuitOrRank : 0;
+            out += std::string(" [Rank: ") + kRankNames[r] + "]";
+            break;
+        }
+        case JokerId::J_TodoList: {
+            const auto ht = static_cast<HandType>(
+                (j.targetSuitOrRank >= static_cast<int>(HandType::HighCard) &&
+                 j.targetSuitOrRank <= static_cast<int>(HandType::StraightFlush))
+                    ? j.targetSuitOrRank
+                    : static_cast<int>(HandType::Pair));
+            out += std::string(" [Hand: ") + handTypeName(ht) + "]";
+            break;
+        }
+        case JokerId::J_Idol: {
+            const int code = (j.targetSuitOrRank >= 0 && j.targetSuitOrRank < 52) ? j.targetSuitOrRank : 0;
+            out += std::string(" [Card: ") + kRankNames[code % 13] + " of " + kSuitNames[code / 13] + "]";
+            break;
+        }
+        case JokerId::J_LoyaltyCard:
+            out += (j.counter <= 0) ? " [READY: X4 Mult!]" : (" [" + std::to_string(j.counter) + " hands left]");
+            break;
+        case JokerId::J_Yorick:
+            out += " [" + std::to_string(std::max<int32_t>(0, j.counter)) + " discards left]";
+            break;
+        case JokerId::J_Selzer:
+            out += " [" + std::to_string(std::max<int32_t>(0, j.counter)) + " hands left]";
+            break;
+        case JokerId::J_TurtleBean:
+            out += " [+" + std::to_string(std::max<int32_t>(0, j.counter)) + " hand size]";
+            break;
+        case JokerId::J_Rocket:
+            out += " [$" + std::to_string(std::max<int32_t>(1, j.counter)) + "/round]";
+            break;
+        case JokerId::J_Invisible:
+            out += (j.counter >= 2) ? " [READY!]" : (" [" + std::to_string(std::max<int32_t>(0, j.counter)) + "/2 rounds]");
+            break;
+        default:
+            break;
+    }
+
+    if (game) {
+        switch (j.id) {
+            case JokerId::AbstractJoker:
+                out += " [+" + std::to_string(static_cast<int>(game->jokers().size()) * 3) + " Mult]";
+                break;
+            case JokerId::J_BlueJoker:
+                out += " [+" + std::to_string(static_cast<int>(game->drawPile().size()) * 2) + " Chips]";
+                break;
+            case JokerId::J_Bull:
+                out += " [+" + std::to_string(std::max(0, game->money()) * 2) + " Chips]";
+                break;
+            case JokerId::J_Bootstraps:
+                out += " [+" + std::to_string((std::max(0, game->money()) / 5) * 2) + " Mult]";
+                break;
+            case JokerId::J_Erosion: {
+                const int diff = std::max(0, 52 - static_cast<int>(game->fullDeck().size()));
+                out += " [+" + std::to_string(diff * 4) + " Mult]";
+                break;
+            }
+            case JokerId::J_Swashbuckler: {
+                int sum = 0;
+                for (const auto& jj : game->jokers()) sum += jj.sellValue();
+                sum = std::max(0, sum - j.sellValue());
+                out += " [+" + std::to_string(sum) + " Mult]";
+                break;
+            }
+            case JokerId::J_Cloud9: {
+                int nines = 0;
+                for (const Card& c : game->fullDeck()) {
+                    if (c.enhancement != Enhancement::Stone && c.rank == Rank::Nine) ++nines;
+                }
+                out += " [$" + std::to_string(nines) + "/round]";
+                break;
+            }
+            case JokerId::J_SteelJoker: {
+                int steels = 0;
+                for (const Card& c : game->fullDeck()) if (c.enhancement == Enhancement::Steel) ++steels;
+                const int xm = 100 + steels * 20;
+                out += " [X" + std::to_string(xm / 100) + "." + std::to_string((xm % 100) / 10) + "]";
+                break;
+            }
+            case JokerId::J_Stone: {
+                int stones = 0;
+                for (const Card& c : game->fullDeck()) if (c.enhancement == Enhancement::Stone) ++stones;
+                out += " [+" + std::to_string(stones * 25) + " Chips]";
+                break;
+            }
+            case JokerId::J_DriversLicense: {
+                int enh = 0;
+                for (const Card& c : game->fullDeck()) if (c.enhancement != Enhancement::None) ++enh;
+                out += " [" + std::to_string(enh) + "/16 Enhanced]";
+                break;
+            }
+            default:
+                break;
+        }
     }
     return out;
 }
@@ -1597,7 +1706,7 @@ void GameRenderer::drawTooltipBar(const GameState& game, FocusZone focusZone, in
             title = std::string(j.def().name) + editionTag(j.edition) +
                     (disabled ? " [DISABLED]" : "") +
                     "  (Sell +$" + std::to_string(j.sellValue()) + ")";
-            desc = std::string(j.def().description) + formatJokerScaling(j);
+            desc = std::string(j.def().description) + formatJokerScaling(j, &game);
         }
     } else if (focusZone == FocusZone::Consumables && cursorIdx >= 0 && cursorIdx < static_cast<int>(game.consumables().size())) {
         const auto& d = getConsumableDef(game.consumables()[cursorIdx]);

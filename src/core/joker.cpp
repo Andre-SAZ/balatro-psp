@@ -258,7 +258,14 @@ void evalSingleHandJoker(int sourceIdx, int emitterIdx, const std::vector<JokerI
             if (emptySlots > 1) { mNum = emptySlots; mDen = 1; }
             break;
         }
-        case JokerId::J_Misprint:       dMult = 12; break;
+        case JokerId::J_Misprint:
+            if (ctx && ctx->rng) {
+                std::uniform_int_distribution<int> misDist(0, 23);
+                dMult = misDist(*ctx->rng);
+            } else {
+                dMult = 12;
+            }
+            break;
         case JokerId::J_GrosMichel:     dMult = 15; break;
         case JokerId::J_Cavendish:      mNum = 3; mDen = 1; break;
         case JokerId::J_Popcorn:        dMult = std::max<int32_t>(0, j.bonusMult); break;
@@ -383,14 +390,12 @@ void evalSingleHandJoker(int sourceIdx, int emitterIdx, const std::vector<JokerI
             break;
         }
         case JokerId::J_Baseball: {
-            int uncommons = 0;
             for (const auto& jj : jokers) {
-                if (jj.def().rarity == 2) ++uncommons;
+                if (!jj.isPerished() && jj.def().rarity == 2) {
+                    pushEvent(outEvents, emitterIdx, -1, 0, 0, 3, 2, chips, mult);
+                }
             }
-            if (uncommons > 0) {
-                mNum = 3; mDen = 2;
-            }
-            break;
+            return;
         }
         case JokerId::J_Chicot:
         case JokerId::J_SixthSense:
@@ -592,7 +597,14 @@ void applyJokerCardHooks(const std::vector<JokerInstance>& jokers,
                 if (cardMatchesSuit(scoredCard, Suit::Clubs, smeared)) dMult = 7;
                 break;
             case JokerId::J_Bloodstone:
-                if (cardMatchesSuit(scoredCard, Suit::Hearts, smeared)) { mNum = 3; mDen = 2; }
+                if (cardMatchesSuit(scoredCard, Suit::Hearts, smeared)) {
+                    if (ctx && ctx->rng) {
+                        std::uniform_int_distribution<int> coin(1, 2);
+                        if (coin(*ctx->rng) <= ctx->probMult) {
+                            mNum = 3; mDen = 2;
+                        }
+                    }
+                }
                 break;
             case JokerId::J_Arrowhead:
                 if (cardMatchesSuit(scoredCard, Suit::Spades, smeared)) dChips = 50;
