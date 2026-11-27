@@ -1820,6 +1820,9 @@ void GameRenderer::drawTooltipBar(const GameState& game, FocusZone focusZone, in
 void GameRenderer::drawActionBar(const GameState& game, const UIAnimator& anim,
                                  FocusZone focusZone, const LobbyUIState& lobby) {
     const bool busy = anim.isScoring();
+    if (game.phase() == GamePhase::RoundWon && !busy) {
+        return;
+    }
 
     if (focusZone == FocusZone::Jokers || focusZone == FocusZone::Consumables) {
         if (!lobby.traySelected) {
@@ -1930,23 +1933,28 @@ void GameRenderer::drawCashOut(const GameState& game, const UIAnimator& anim, co
     const bool finished = cashOutFinished(lobby, now, n);
     const float el = (lobby.cashOutStart < 0.0f) ? 0.0f : (now - lobby.cashOutStart - 0.25f);
 
-    // Dim background + panel
+    // Dim background + dynamically sized panel based on row count
     SDL_Rect dim{0, 0, kScreenWidth, kScreenHeight};
-    SDL_SetRenderDrawColor(r_, 6, 10, 16, 120);
+    SDL_SetRenderDrawColor(r_, 6, 10, 16, 138);
     SDL_RenderFillRect(r_, &dim);
 
-    const int px = 140;
-    const int py = 34;
-    const int pw = 320;
-    const int ph = 206;
-    drawPanel(px, py, pw, ph, {24, 34, 44, 250}, kColGold);
-    assets_.drawText("BLIND DEFEATED!", px + pw / 2, py + 6, kColGold, FontSize::Large, true);
+    const int rowsCount = std::max(1, n);
+    constexpr int kRowH = 17;
+    constexpr int kRowStep = 21; // 17px row + 4px vertical gap
+    const int pw = 316;
+    const int ph = 118 + rowsCount * kRowStep;
+    const int px = 142; // Centered over playfield (right of sidebar)
+    const int py = std::clamp((kScreenHeight - ph) / 2, 10, 68);
+
+    drawPanel(px, py, pw, ph, {24, 34, 44, 252}, kColGold);
+    assets_.drawText("BLIND DEFEATED!", px + pw / 2, py + 8, kColGold, FontSize::Large, true);
     assets_.drawText(std::string(game.blindInfo().name) + "  -  Score " + std::to_string(game.roundScore()) +
                      " / " + std::to_string(game.blindInfo().targetScore),
-                     px + pw / 2, py + 30, kColMuted, FontSize::Tiny, true);
+                     px + pw / 2, py + 31, kColMuted, FontSize::Tiny, true);
     SDL_SetRenderDrawColor(r_, 88, 102, 116, 255);
-    SDL_RenderDrawLine(r_, px + 12, py + 44, px + pw - 12, py + 44);
+    SDL_RenderDrawLine(r_, px + 14, py + 45, px + pw - 14, py + 45);
 
+    const int rowsTop = py + 52;
     int runningTotal = 0;
     for (int i = 0; i < n; ++i) {
         if (i >= revealed) break;
@@ -1956,32 +1964,34 @@ void GameRenderer::drawCashOut(const GameState& game, const UIAnimator& anim, co
         }
         const int amount = static_cast<int>(std::lround(static_cast<float>(lines[i].amount) * f));
         runningTotal += amount;
-        const int ry = py + 50 + i * 17;
-        const int slide = static_cast<int>((1.0f - f) * 24.0f);
-        drawPanel(px + 12 + slide, ry, pw - 24, 15, (i % 2 == 0) ? SDL_Color{32, 44, 56, 235} : SDL_Color{28, 38, 48, 235},
-                  {54, 66, 80, 255});
-        assets_.drawText(lines[i].label, px + 20 + slide, ry + 2, kColWhite, FontSize::Tiny, false);
+        const int ry = rowsTop + i * kRowStep;
+        const int slide = static_cast<int>((1.0f - f) * 20.0f);
+        drawPanel(px + 14 + slide, ry, pw - 28, kRowH,
+                  (i % 2 == 0) ? SDL_Color{32, 44, 56, 238} : SDL_Color{28, 38, 48, 238},
+                  {58, 72, 88, 255});
+        assets_.drawText(lines[i].label, px + 22 + slide, ry + 3, kColWhite, FontSize::Tiny, false);
         const std::string amt = (lines[i].amount >= 0 ? "+$" : "-$") + std::to_string(std::abs(amount));
-        assets_.drawText(amt, px + pw - 40 + slide, ry + 2, lines[i].amount >= 0 ? kColGold : kColRed, FontSize::Tiny, true);
+        assets_.drawText(amt, px + pw - 38 + slide, ry + 3,
+                         lines[i].amount >= 0 ? kColGold : kColRed, FontSize::Tiny, true);
     }
 
-    // Total row (counts up as rows reveal)
+    // Total row (8px below the last row slot, zero overlap!)
     const int total = finished ? game.lastRoundPayout() : runningTotal;
-    const int ty = py + 50 + kCashOutMaxRows * 17 + 2;
-    drawPanel(px + 12, ty, pw - 24, 20, {44, 36, 18, 245}, kColGold);
-    assets_.drawText("TOTAL", px + 22, ty + 4, kColGold, FontSize::Small, false);
+    const int ty = rowsTop + rowsCount * kRowStep + 4;
+    drawPanel(px + 14, ty, pw - 28, 22, {44, 36, 18, 248}, kColGold);
+    assets_.drawText("TOTAL", px + 22, ty + 5, kColGold, FontSize::Small, false);
     const float pulse = finished ? 1.0f : (0.85f + 0.15f * std::sin(now * 14.0f));
     const Uint8 pa = static_cast<Uint8>(255.0f * pulse);
-    assets_.drawText("$" + std::to_string(total), px + pw - 52, ty + 3, {255, 214, 72, pa}, FontSize::Medium, true);
+    assets_.drawText("+$" + std::to_string(total), px + pw - 46, ty + 4, {255, 214, 72, pa}, FontSize::Medium, true);
 
-    // Footer button
-    const int by = py + ph - 24;
+    // Footer button (8px below TOTAL box, 10px above panel bottom!)
+    const int by = ty + 22 + 8;
     if (finished) {
-        drawIconButton(px + 60, by, pw - 120, 20, {30, 114, 212, 255}, {126, 194, 255, 255},
+        drawIconButton(px + 54, by, pw - 108, 22, {30, 114, 212, 255}, {126, 194, 255, 255},
                        BtnIcon::Cross, "CASH OUT  +$" + std::to_string(game.lastRoundPayout()), kColWhite, FontSize::Small);
     } else {
-        drawIconButton(px + 100, by, pw - 200, 20, {52, 60, 72, 255}, kColBorder,
-                       BtnIcon::Cross, "SKIP", kColWhite, FontSize::Tiny);
+        drawIconButton(px + 96, by, pw - 192, 22, {52, 60, 72, 255}, kColBorder,
+                       BtnIcon::Cross, "SKIP", kColWhite, FontSize::Small);
     }
 }
 

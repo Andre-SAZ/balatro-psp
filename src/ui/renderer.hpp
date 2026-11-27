@@ -83,7 +83,7 @@ struct LobbyUIState {
     bool trayMoved = false;
 };
 
-constexpr int kCashOutMaxRows = 7;
+constexpr int kCashOutMaxRows = 6;
 constexpr float kCashOutLineDelay = 0.38f;
 
 inline int cashOutRowCount(const GameState& game) {
