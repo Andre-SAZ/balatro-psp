@@ -304,11 +304,14 @@ int main() {
             assert(rp.isChallengeCompleted(ChallengeId::Inflation));
             assert(rp.completedChallengeCount() == 1);
 
+            assert(rg.toggleSelectCard(0));
+            rg.playSelectedHand();
+
             volatile RAState ra{};
             syncRAState(ra, rg, rp, false, 1, 42);
             assert(ra.magic == 0x41524C42u);
             assert(ra.endMagic == 0x444E4542u);
-            assert(ra.version == 1u);
+            assert(ra.version == 2u);
             assert(ra.frameCounter == 42u);
             assert(ra.deckId == static_cast<uint8_t>(DeckType::Blue));
             assert(ra.stakeId == static_cast<uint8_t>(StakeId::Gold));
@@ -316,6 +319,11 @@ int main() {
             assert(ra.profileTotalWins == 1u);
             assert(ra.profileCompletedChallengesMask == rp.completedChallengesMask);
             assert(ra.victoryCountThisSession == 1u);
+            assert(ra.ownedJokerIds[0] == static_cast<uint8_t>(JokerId::J_CreditCard) + 1u);
+            assert(ra.ownedJokerIds[1] == 0u);
+            assert(ra.playedHandCount == 1u);
+            assert(ra.playedCardRank[0] >= 1u && ra.playedCardRank[0] <= 13u);
+            assert(ra.playedCardRank[1] == 0u);
         }
     }
 

@@ -10,10 +10,10 @@ namespace balatro {
 
 // Fixed-layout static RAM mirror for RetroAchievements (rcheevos / PPSSPP).
 // Search PSP RAM for the 4-byte ASCII signature "BLRA" (0x41524C42) to locate
-// this 128-byte block, or read its static ELF symbol `balatro::g_raState`.
+// this 208-byte block, or read its static ELF symbol `g_balatroRAState`.
 struct alignas(16) RAState {
     uint32_t magic;                          // +0x00: 0x41524C42 ("BLRA")
-    uint32_t version;                        // +0x04: 1
+    uint32_t version;                        // +0x04: 2
     uint32_t frameCounter;                   // +0x08: increments every frame
     uint8_t phase;                           // +0x0C: GamePhase enum (9 = Victory, 7 = GameOver)
     uint8_t inRun;                           // +0x0D: 1 if inside an active run, 0 in lobby
@@ -54,10 +54,21 @@ struct alignas(16) RAState {
     uint16_t profileDiscoveredConsumables;   // +0x6A: count of discovered Consumables (0..52)
     uint8_t profileDeckMaxStake[15];         // +0x6C: max stake per deck (0..7 unlocked, 8 = Gold beaten)
     uint8_t victoryCountThisSession;         // +0x7B: increments each time Ante 8 Boss is defeated
-    uint32_t endMagic;                       // +0x7C: 0x444E4542 ("BEND")
+    // --- Added in v2 (v1.0.1) ---
+    uint8_t ownedJokerIds[20];               // +0x7C: 0 = empty, 1..150 = static_cast<uint8_t>(JokerId) + 1
+    uint8_t ownedJokerEditions[20];          // +0x90: 0 = Base, 1 = Foil, 2 = Holo, 3 = Polychrome, 4 = Negative
+    uint8_t playedHandCount;                 // +0xA4: number of cards in last played hand (0..5)
+    uint8_t playedCardRank[5];               // +0xA5: 0 = empty, 1 = 2 .. 9 = 10, 10 = J, 11 = Q, 12 = K, 13 = A
+    uint8_t playedCardSuit[5];               // +0xAA: 0 = Spades, 1 = Hearts, 2 = Clubs, 3 = Diamonds
+    uint8_t playedCardEnhancement[5];        // +0xAF: 0 = None, 1 = Bonus, 2 = Mult, 3 = Wild, 4 = Glass, 5 = Steel, 6 = Stone, 7 = Gold, 8 = Lucky
+    uint8_t playedCardEdition[5];            // +0xB4: 0 = Base, 1 = Foil, 2 = Holo, 3 = Polychrome, 4 = Negative
+    uint8_t playedCardSeal[5];               // +0xB9: 0 = None, 1 = Red, 2 = Blue, 3 = Gold, 4 = Purple
+    uint8_t ownedConsumableIds[6];           // +0xBE: 0 = empty, 1..52 = static_cast<uint8_t>(ConsumableId) + 1
+    uint8_t reserved[8];                     // +0xC4: reserved (0)
+    uint32_t endMagic;                       // +0xCC: 0x444E4542 ("BEND")
 };
 
-static_assert(sizeof(RAState) == 128, "RAState must remain a fixed 128-byte block");
+static_assert(sizeof(RAState) == 208, "RAState must remain a fixed 208-byte block");
 static_assert(offsetof(RAState, magic) == 0x00, "magic offset");
 static_assert(offsetof(RAState, phase) == 0x0C, "phase offset");
 static_assert(offsetof(RAState, ante) == 0x1C, "ante offset");
@@ -65,12 +76,21 @@ static_assert(offsetof(RAState, roundScoreLo) == 0x28, "roundScoreLo offset");
 static_assert(offsetof(RAState, profileTotalWins) == 0x50, "profileTotalWins offset");
 static_assert(offsetof(RAState, profileCompletedChallengesMask) == 0x64, "challengesMask offset");
 static_assert(offsetof(RAState, profileDeckMaxStake) == 0x6C, "deckMaxStake offset");
-static_assert(offsetof(RAState, endMagic) == 0x7C, "endMagic offset");
+static_assert(offsetof(RAState, ownedJokerIds) == 0x7C, "ownedJokerIds offset");
+static_assert(offsetof(RAState, ownedJokerEditions) == 0x90, "ownedJokerEditions offset");
+static_assert(offsetof(RAState, playedHandCount) == 0xA4, "playedHandCount offset");
+static_assert(offsetof(RAState, playedCardRank) == 0xA5, "playedCardRank offset");
+static_assert(offsetof(RAState, playedCardSuit) == 0xAA, "playedCardSuit offset");
+static_assert(offsetof(RAState, playedCardEnhancement) == 0xAF, "playedCardEnhancement offset");
+static_assert(offsetof(RAState, playedCardEdition) == 0xB4, "playedCardEdition offset");
+static_assert(offsetof(RAState, playedCardSeal) == 0xB9, "playedCardSeal offset");
+static_assert(offsetof(RAState, ownedConsumableIds) == 0xBE, "ownedConsumableIds offset");
+static_assert(offsetof(RAState, endMagic) == 0xCC, "endMagic offset");
 
 inline void syncRAState(volatile RAState& ra, const GameState& game, const ProfileData& profile,
                         bool isSeeded, uint8_t sessionWins, uint32_t frame) {
     ra.magic = 0x41524C42u; // "BLRA"
-    ra.version = 1u;
+    ra.version = 2u;
     ra.frameCounter = frame;
 
     const GamePhase ph = game.phase();
@@ -126,6 +146,49 @@ inline void syncRAState(volatile RAState& ra, const GameState& game, const Profi
         ra.profileDeckMaxStake[i] = profile.deckMaxStake[i];
     }
     ra.victoryCountThisSession = sessionWins;
+
+    // Owned Jokers (up to 20 slots; 0 = empty, 1..150 = JokerId + 1)
+    const auto& jokers = game.jokers();
+    for (std::size_t i = 0; i < 20; ++i) {
+        if (i < jokers.size()) {
+            ra.ownedJokerIds[i] = static_cast<uint8_t>(static_cast<uint8_t>(jokers[i].id) + 1u);
+            ra.ownedJokerEditions[i] = static_cast<uint8_t>(jokers[i].edition);
+        } else {
+            ra.ownedJokerIds[i] = 0u;
+            ra.ownedJokerEditions[i] = 0u;
+        }
+    }
+
+    // Last played hand (up to 5 cards)
+    const auto& played = game.lastPlayedCards();
+    const std::size_t pCount = played.size() < 5 ? played.size() : 5;
+    ra.playedHandCount = static_cast<uint8_t>(pCount);
+    for (std::size_t i = 0; i < 5; ++i) {
+        if (i < pCount) {
+            ra.playedCardRank[i] = static_cast<uint8_t>(static_cast<uint8_t>(played[i].rank) + 1u);
+            ra.playedCardSuit[i] = static_cast<uint8_t>(played[i].suit);
+            ra.playedCardEnhancement[i] = static_cast<uint8_t>(played[i].enhancement);
+            ra.playedCardEdition[i] = static_cast<uint8_t>(played[i].edition);
+            ra.playedCardSeal[i] = static_cast<uint8_t>(played[i].seal);
+        } else {
+            ra.playedCardRank[i] = 0u;
+            ra.playedCardSuit[i] = 0u;
+            ra.playedCardEnhancement[i] = 0u;
+            ra.playedCardEdition[i] = 0u;
+            ra.playedCardSeal[i] = 0u;
+        }
+    }
+
+    // Held Consumables (up to 6 slots; 0 = empty, 1..52 = ConsumableId + 1)
+    const auto& cons = game.consumables();
+    for (std::size_t i = 0; i < 6; ++i) {
+        ra.ownedConsumableIds[i] = (i < cons.size())
+            ? static_cast<uint8_t>(static_cast<uint8_t>(cons[i]) + 1u)
+            : 0u;
+    }
+    for (std::size_t i = 0; i < 8; ++i) {
+        ra.reserved[i] = 0u;
+    }
     ra.endMagic = 0x444E4542u; // "BEND"
 }
 

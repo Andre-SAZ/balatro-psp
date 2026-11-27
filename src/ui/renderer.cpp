@@ -109,7 +109,7 @@ void GameRenderer::drawMainMenu(const UIAnimator& anim, const LobbyUIState& lobb
     const int aceBob = static_cast<int>(std::sin(t * 2.5f + 0.8f) * 2.5f);
 
     // Top-right version badge (authentic Balatro style)
-    assets_.drawText("v1.0-PSP", kScreenWidth - 30, 8, {230, 232, 236, 220}, FontSize::Tiny, true);
+    assets_.drawText("v1.0.1-PSP", kScreenWidth - 34, 8, {230, 232, 236, 220}, FontSize::Tiny, true);
 
     // Balatro Logo centered large + Ace of Spades right in the center of the "A"
     if (SDL_Texture* logo = assets_.logo()) {
