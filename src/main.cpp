@@ -135,6 +135,16 @@ int main(int argc, char* argv[]) {
     LobbyUIState lobby{};
     saveMgr.loadProfile(lobby.profile);
     lobby.runSave = saveMgr.peekRunSave();
+    {
+        static constexpr float kInitSpeeds[3] = {1.0f, 2.0f, 4.0f};
+        lobby.pause.speedLevel = std::clamp<int>(lobby.profile.speedLevel, 0, 2);
+        animator.setSpeedMultiplier(kInitSpeeds[lobby.pause.speedLevel]);
+        audio.setMusicVolume(lobby.profile.musicVolume);
+        audio.setSfxVolume(lobby.profile.sfxVolume);
+        lobby.pause.musicVolume = audio.musicVolume();
+        lobby.pause.sfxVolume = audio.sfxVolume();
+        lobby.pause.muted = audio.isMuted();
+    }
 
     auto syncProfileAndSaveRun = [&](bool saveMidRun) {
         if (game.ante() > lobby.profile.bestAnte) {
@@ -211,7 +221,7 @@ int main(int argc, char* argv[]) {
                                  phase == GamePhase::GameOver);
 
         if (inRunPhase && lobby.pause.open) {
-            constexpr int kPauseRows = 6;
+            constexpr int kPauseRows = 7;
             static constexpr float kSpeedMults[3] = {1.0f, 2.0f, 4.0f};
             if (pressed & (PSP_CTRL_START | PSP_CTRL_CIRCLE)) {
                 audio.play(Sfx::Cancel);
@@ -226,17 +236,23 @@ int main(int argc, char* argv[]) {
                 const int dir = moveRight ? 1 : -1;
                 if (lobby.pause.cursor == 1) {
                     lobby.pause.speedLevel = (lobby.pause.speedLevel + 3 + dir) % 3;
+                    lobby.profile.speedLevel = static_cast<uint8_t>(lobby.pause.speedLevel);
                     animator.setSpeedMultiplier(kSpeedMults[lobby.pause.speedLevel]);
+                    saveMgr.saveProfile(lobby.profile);
                     audio.play(Sfx::Button);
                 } else if (lobby.pause.cursor == 2) {
                     audio.setMusicVolume(audio.musicVolume() + dir * 10);
                     lobby.pause.musicVolume = audio.musicVolume();
+                    lobby.profile.musicVolume = static_cast<uint8_t>(audio.musicVolume());
                     lobby.pause.muted = audio.isMuted();
+                    saveMgr.saveProfile(lobby.profile);
                     audio.play(Sfx::Button);
                 } else if (lobby.pause.cursor == 3) {
                     audio.setSfxVolume(audio.sfxVolume() + dir * 10);
                     lobby.pause.sfxVolume = audio.sfxVolume();
+                    lobby.profile.sfxVolume = static_cast<uint8_t>(audio.sfxVolume());
                     lobby.pause.muted = audio.isMuted();
+                    saveMgr.saveProfile(lobby.profile);
                     audio.play(Sfx::Button);
                 }
             } else if (pressed & PSP_CTRL_CROSS) {
@@ -245,24 +261,30 @@ int main(int argc, char* argv[]) {
                     lobby.pause.open = false;
                 } else if (lobby.pause.cursor == 1) {
                     lobby.pause.speedLevel = (lobby.pause.speedLevel + 1) % 3;
+                    lobby.profile.speedLevel = static_cast<uint8_t>(lobby.pause.speedLevel);
                     animator.setSpeedMultiplier(kSpeedMults[lobby.pause.speedLevel]);
+                    saveMgr.saveProfile(lobby.profile);
                     audio.play(Sfx::Button);
                 } else if (lobby.pause.cursor == 2) {
                     audio.setMusicVolume((audio.musicVolume() + 20) % 120);
                     lobby.pause.musicVolume = audio.musicVolume();
+                    lobby.profile.musicVolume = static_cast<uint8_t>(audio.musicVolume());
                     lobby.pause.muted = audio.isMuted();
+                    saveMgr.saveProfile(lobby.profile);
                     audio.play(Sfx::Button);
                 } else if (lobby.pause.cursor == 3) {
                     audio.setSfxVolume((audio.sfxVolume() + 20) % 120);
                     lobby.pause.sfxVolume = audio.sfxVolume();
+                    lobby.profile.sfxVolume = static_cast<uint8_t>(audio.sfxVolume());
                     lobby.pause.muted = audio.isMuted();
+                    saveMgr.saveProfile(lobby.profile);
                     audio.play(Sfx::Button);
                 } else if (lobby.pause.cursor == 4) {
                     audio.play(Sfx::Button);
                     lobby.pause.open = false;
                     lobby.runInfo.open = false;
                     const uint32_t seed = static_cast<uint32_t>(std::time(nullptr)) ^ SDL_GetTicks();
-                    game.startNewRun(seed, game.deckType(), true);
+                    game.startNewRun(seed, game.deckType(), true, game.stake(), game.challenge());
                     ++lobby.profile.totalRuns;
                     recordedAnte8Win = false;
                     syncProfileAndSaveRun(true);
@@ -279,6 +301,13 @@ int main(int argc, char* argv[]) {
                     syncProfileAndSaveRun(true);
                     game.setPhase(GamePhase::MainMenu);
                     lobby.menuCursor = 0;
+                } else if (lobby.pause.cursor == 6) {
+                    audio.play(Sfx::Cancel);
+                    lobby.pause.open = false;
+                    lobby.runInfo.open = false;
+                    animator.skipScoring();
+                    syncProfileAndSaveRun(true);
+                    running = false;
                 }
             }
         } else if (inRunPhase && lobby.runInfo.open) {
@@ -296,44 +325,150 @@ int main(int argc, char* argv[]) {
                 audio.play(Sfx::CardSelect);
             }
         } else if (phase == GamePhase::MainMenu) {
-            const int menuCount = lobby.runSave.valid ? 4 : 3;
-            lobby.menuCursor = std::clamp(lobby.menuCursor, 0, menuCount - 1);
-
-            if (pressed & PSP_CTRL_START) {
-                running = false;
-            }
-            if (moveLeft) { lobby.menuCursor = (lobby.menuCursor + menuCount - 1) % menuCount; audio.play(Sfx::Button); }
-            if (moveRight) { lobby.menuCursor = (lobby.menuCursor + 1) % menuCount; audio.play(Sfx::Button); }
-            if (pressed & PSP_CTRL_CROSS) {
-                audio.play(Sfx::Button);
-                if (lobby.runSave.valid) {
-                    if (lobby.menuCursor == 0) {
-                        // CONTINUE saved mid-run
-                        if (saveMgr.loadRun(game)) {
-                            animator.reset();
-                            animator.syncRoundScore(game.roundScore());
-                            focusZone = (game.phase() == GamePhase::Shop) ? FocusZone::Shop : FocusZone::Hand;
-                            cursorIdx = 0;
-                            playedWinSfx = (game.phase() == GamePhase::RoundWon);
-                        }
-                    } else if (lobby.menuCursor == 1) {
-                        game.setPhase(GamePhase::DeckSelect);
-                    } else if (lobby.menuCursor == 2) {
-                        lobby.collectionTab = 0;
-                        lobby.collectionCursor = 0;
-                        game.setPhase(GamePhase::Collection);
-                    } else {
-                        running = false;
+            if (lobby.optionsOpen) {
+                constexpr int kOptRows = 6;
+                static constexpr float kSpeedMults[3] = {1.0f, 2.0f, 4.0f};
+                if (pressed & (PSP_CTRL_CIRCLE | PSP_CTRL_START)) {
+                    audio.play(Sfx::Cancel);
+                    lobby.optionsOpen = false;
+                    lobby.confirmResetProfile = false;
+                } else if (moveUp) {
+                    lobby.optionsCursor = (lobby.optionsCursor + kOptRows - 1) % kOptRows;
+                    lobby.confirmResetProfile = false;
+                    audio.play(Sfx::Button);
+                } else if (moveDown) {
+                    lobby.optionsCursor = (lobby.optionsCursor + 1) % kOptRows;
+                    lobby.confirmResetProfile = false;
+                    audio.play(Sfx::Button);
+                } else if (moveLeft || moveRight) {
+                    const int dir = moveRight ? 1 : -1;
+                    if (lobby.optionsCursor == 0) {
+                        lobby.pause.speedLevel = (lobby.pause.speedLevel + 3 + dir) % 3;
+                        lobby.profile.speedLevel = static_cast<uint8_t>(lobby.pause.speedLevel);
+                        animator.setSpeedMultiplier(kSpeedMults[lobby.pause.speedLevel]);
+                        saveMgr.saveProfile(lobby.profile);
+                        audio.play(Sfx::Button);
+                    } else if (lobby.optionsCursor == 1) {
+                        audio.setMusicVolume(audio.musicVolume() + dir * 10);
+                        lobby.pause.musicVolume = audio.musicVolume();
+                        lobby.profile.musicVolume = static_cast<uint8_t>(audio.musicVolume());
+                        lobby.pause.muted = audio.isMuted();
+                        saveMgr.saveProfile(lobby.profile);
+                        audio.play(Sfx::Button);
+                    } else if (lobby.optionsCursor == 2) {
+                        audio.setSfxVolume(audio.sfxVolume() + dir * 10);
+                        lobby.pause.sfxVolume = audio.sfxVolume();
+                        lobby.profile.sfxVolume = static_cast<uint8_t>(audio.sfxVolume());
+                        lobby.pause.muted = audio.isMuted();
+                        saveMgr.saveProfile(lobby.profile);
+                        audio.play(Sfx::Button);
+                    } else if (lobby.optionsCursor == 3) {
+                        lobby.profile.unlockAll = !lobby.profile.unlockAll;
+                        saveMgr.saveProfile(lobby.profile);
+                        audio.play(Sfx::Tarot);
                     }
-                } else {
-                    if (lobby.menuCursor == 0) {
-                        game.setPhase(GamePhase::DeckSelect);
-                    } else if (lobby.menuCursor == 1) {
-                        lobby.collectionTab = 0;
-                        lobby.collectionCursor = 0;
-                        game.setPhase(GamePhase::Collection);
+                } else if (pressed & PSP_CTRL_CROSS) {
+                    if (lobby.optionsCursor == 0) {
+                        lobby.pause.speedLevel = (lobby.pause.speedLevel + 1) % 3;
+                        lobby.profile.speedLevel = static_cast<uint8_t>(lobby.pause.speedLevel);
+                        animator.setSpeedMultiplier(kSpeedMults[lobby.pause.speedLevel]);
+                        saveMgr.saveProfile(lobby.profile);
+                        audio.play(Sfx::Button);
+                    } else if (lobby.optionsCursor == 1) {
+                        audio.setMusicVolume((audio.musicVolume() + 20) % 120);
+                        lobby.pause.musicVolume = audio.musicVolume();
+                        lobby.profile.musicVolume = static_cast<uint8_t>(audio.musicVolume());
+                        lobby.pause.muted = audio.isMuted();
+                        saveMgr.saveProfile(lobby.profile);
+                        audio.play(Sfx::Button);
+                    } else if (lobby.optionsCursor == 2) {
+                        audio.setSfxVolume((audio.sfxVolume() + 20) % 120);
+                        lobby.pause.sfxVolume = audio.sfxVolume();
+                        lobby.profile.sfxVolume = static_cast<uint8_t>(audio.sfxVolume());
+                        lobby.pause.muted = audio.isMuted();
+                        saveMgr.saveProfile(lobby.profile);
+                        audio.play(Sfx::Button);
+                    } else if (lobby.optionsCursor == 3) {
+                        lobby.profile.unlockAll = !lobby.profile.unlockAll;
+                        saveMgr.saveProfile(lobby.profile);
+                        audio.play(Sfx::Tarot);
+                    } else if (lobby.optionsCursor == 4) {
+                        if (!lobby.confirmResetProfile) {
+                            lobby.confirmResetProfile = true;
+                            audio.play(Sfx::Cancel);
+                        } else {
+                            lobby.profile = ProfileData{};
+                            lobby.profile.speedLevel = static_cast<uint8_t>(lobby.pause.speedLevel);
+                            lobby.profile.musicVolume = static_cast<uint8_t>(audio.musicVolume());
+                            lobby.profile.sfxVolume = static_cast<uint8_t>(audio.sfxVolume());
+                            saveMgr.saveProfile(lobby.profile);
+                            saveMgr.deleteRunSave();
+                            lobby.runSave = saveMgr.peekRunSave();
+                            lobby.confirmResetProfile = false;
+                            audio.play(Sfx::Tarot);
+                        }
+                    } else if (lobby.optionsCursor == 5) {
+                        lobby.optionsOpen = false;
+                        lobby.confirmResetProfile = false;
+                        audio.play(Sfx::Button);
+                    }
+                }
+            } else if (lobby.githubOpen) {
+                if (pressed & (PSP_CTRL_CIRCLE | PSP_CTRL_CROSS | PSP_CTRL_START)) {
+                    audio.play(Sfx::Cancel);
+                    lobby.githubOpen = false;
+                }
+            } else {
+                const int menuCount = lobby.runSave.valid ? 6 : 5;
+                lobby.menuCursor = std::clamp(lobby.menuCursor, 0, menuCount - 1);
+
+                if (pressed & PSP_CTRL_START) {
+                    running = false;
+                }
+                if (moveLeft) { lobby.menuCursor = (lobby.menuCursor + menuCount - 1) % menuCount; audio.play(Sfx::Button); }
+                if (moveRight) { lobby.menuCursor = (lobby.menuCursor + 1) % menuCount; audio.play(Sfx::Button); }
+                if (pressed & PSP_CTRL_CROSS) {
+                    audio.play(Sfx::Button);
+                    if (lobby.runSave.valid) {
+                        if (lobby.menuCursor == 0) {
+                            if (saveMgr.loadRun(game)) {
+                                animator.reset();
+                                animator.syncRoundScore(game.roundScore());
+                                focusZone = (game.phase() == GamePhase::Shop) ? FocusZone::Shop : FocusZone::Hand;
+                                cursorIdx = 0;
+                                playedWinSfx = (game.phase() == GamePhase::RoundWon || game.phase() == GamePhase::Victory);
+                            }
+                        } else if (lobby.menuCursor == 1) {
+                            game.setPhase(GamePhase::DeckSelect);
+                        } else if (lobby.menuCursor == 2) {
+                            lobby.optionsOpen = true;
+                            lobby.optionsCursor = 0;
+                            lobby.confirmResetProfile = false;
+                        } else if (lobby.menuCursor == 3) {
+                            running = false;
+                        } else if (lobby.menuCursor == 4) {
+                            lobby.collectionTab = 0;
+                            lobby.collectionCursor = 0;
+                            game.setPhase(GamePhase::Collection);
+                        } else {
+                            lobby.githubOpen = true;
+                        }
                     } else {
-                        running = false;
+                        if (lobby.menuCursor == 0) {
+                            game.setPhase(GamePhase::DeckSelect);
+                        } else if (lobby.menuCursor == 1) {
+                            lobby.optionsOpen = true;
+                            lobby.optionsCursor = 0;
+                            lobby.confirmResetProfile = false;
+                        } else if (lobby.menuCursor == 2) {
+                            running = false;
+                        } else if (lobby.menuCursor == 3) {
+                            lobby.collectionTab = 0;
+                            lobby.collectionCursor = 0;
+                            game.setPhase(GamePhase::Collection);
+                        } else {
+                            lobby.githubOpen = true;
+                        }
                     }
                 }
             }

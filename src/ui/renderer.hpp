@@ -54,6 +54,10 @@ struct LobbyUIState {
     bool editingSeed = false;
     int seedCharIdx = 0;        // 0..7
     std::string customSeed;     // empty = Random
+    bool optionsOpen = false;
+    bool githubOpen = false;
+    int optionsCursor = 0;      // 0=Speed, 1=Music, 2=SFX, 3=UnlockAll, 4=ResetProfile, 5=Back
+    bool confirmResetProfile = false;
     int collectionTab = 0;      // 0=Jokers, 1=Consumables
     int collectionCursor = 0;
     ProfileData profile{};
@@ -72,6 +76,7 @@ public:
 private:
     void drawLobbyBackground(float time);
     void drawMainMenu(const UIAnimator& anim, const LobbyUIState& lobby);
+    void drawOptionsMenu(const UIAnimator& anim, const LobbyUIState& lobby);
     void drawDeckSelect(const UIAnimator& anim, const LobbyUIState& lobby);
     void drawCollection(const UIAnimator& anim, const LobbyUIState& lobby);
     void drawBlindSelect(const GameState& game, const UIAnimator& anim);

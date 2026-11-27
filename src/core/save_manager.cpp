@@ -10,7 +10,7 @@ namespace {
 
 constexpr uint32_t kProfileMagic = 0x504C5442u; // "BTLP"
 constexpr uint32_t kRunMagic = 0x524C5442u;     // "BTLR"
-constexpr uint32_t kProfileSaveVersion = 5u;
+constexpr uint32_t kProfileSaveVersion = 6u;
 constexpr uint32_t kRunSaveVersion = 9u;
 
 template <typename T>
@@ -99,6 +99,9 @@ bool SaveManager::saveProfile(const ProfileData& profile) const {
     writePod(out, profile.discoveredConsumables);
     writePod(out, profile.deckMaxStake);
     writePod(out, static_cast<uint8_t>(profile.unlockAll ? 1 : 0));
+    writePod(out, profile.speedLevel);
+    writePod(out, profile.musicVolume);
+    writePod(out, profile.sfxVolume);
     out.flush();
     const bool ok = static_cast<bool>(out);
     out.close();
@@ -161,6 +164,14 @@ bool SaveManager::loadProfile(ProfileData& outProfile) const {
         for (size_t i = 0; i < tmp.deckWins.size(); ++i) {
             if (tmp.deckWins[i] > 0) tmp.deckMaxStake[i] = 1;
         }
+    }
+
+    if (version >= 6u) {
+        uint8_t spd = 0, mus = 40, sfx = 70;
+        if (!readPod(in, spd) || !readPod(in, mus) || !readPod(in, sfx)) return false;
+        tmp.speedLevel = (spd <= 2) ? spd : 0;
+        tmp.musicVolume = (mus <= 100) ? mus : 40;
+        tmp.sfxVolume = (sfx <= 100) ? sfx : 70;
     }
 
     outProfile = tmp;

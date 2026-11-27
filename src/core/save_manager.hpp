@@ -19,6 +19,9 @@ struct ProfileData {
     std::array<uint8_t, static_cast<std::size_t>(JokerId::Count)> discoveredJokers{};
     std::array<uint8_t, static_cast<std::size_t>(ConsumableId::Count)> discoveredConsumables{};
     bool unlockAll = false;
+    uint8_t speedLevel = 0;    // 0=1x, 1=2x, 2=4x
+    uint8_t musicVolume = 40;  // 0..100
+    uint8_t sfxVolume = 70;    // 0..100
 
     int discoveredJokerCount() const {
         int c = 0;

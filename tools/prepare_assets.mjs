@@ -616,6 +616,30 @@ function buildButtonSprites() {
   console.log(`Button sprites generated: buttons.png (${dst.width}x${dst.height}, 10 icons)`);
 }
 
+function buildGithubIcon() {
+  const srcPath = '/home/andre-ste/balatro-psp/assets_raw/github_raw.png';
+  if (!fs.existsSync(srcPath)) return;
+  const src = decodePNG(srcPath);
+  const dstSize = 24;
+  const tmp = { width: dstSize, height: dstSize, pixels: new Uint8Array(dstSize * dstSize * 4) };
+  resizeRegionInto(src, 0, 0, src.width, src.height, tmp, 0, 0, dstSize, dstSize);
+  // Convert dark opaque Octocat mark into crisp white icon for dark Balatro buttons
+  for (let i = 0; i < tmp.pixels.length; i += 4) {
+    const r = tmp.pixels[i], g = tmp.pixels[i + 1], b = tmp.pixels[i + 2], a = tmp.pixels[i + 3];
+    const lum = (r + g + b) / 3;
+    if (a > 40 && lum < 160) {
+      tmp.pixels[i] = 245;
+      tmp.pixels[i + 1] = 245;
+      tmp.pixels[i + 2] = 240;
+      tmp.pixels[i + 3] = a;
+    } else {
+      tmp.pixels[i] = 0; tmp.pixels[i + 1] = 0; tmp.pixels[i + 2] = 0; tmp.pixels[i + 3] = 0;
+    }
+  }
+  encodePNG(tmp, path.join(OUT_TEX_DIR, 'github.png'));
+  console.log(`GitHub icon generated: github.png (${dstSize}x${dstSize})`);
+}
+
 // --- Execute Asset Pipeline ---
 
 const CARD_W = 36;
@@ -648,6 +672,7 @@ fs.copyFileSync(RAW_FONT, path.join(OUT_FONT_DIR, 'm6x11plus.ttf'));
 // Generate PSP XMB ICON0.PNG (144x80) and PIC1.PNG (480x272)
 buildXmbAssets();
 buildButtonSprites();
+buildGithubIcon();
 
 // Print VRAM / size report
 let totalRGBA32 = 0;

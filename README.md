@@ -2,6 +2,12 @@
 
 Native **C++17 + SDL2** reimplementation of **Balatro** for the **Sony PSP** (`480×272`), targeting both real PSP hardware and PPSSPP.
 
+## Download & Installation
+Grab the latest ready-to-play release from **[GitHub Releases](https://github.com/Andre-SAZ/balatro-psp/releases/latest)**:
+1. Download `Balatro-PSP-v0.9-beta.zip`.
+2. Extract the `BALATRO_PSP/` folder directly into `ms0:/PSP/GAME/` on your PSP Memory Stick (or open `BALATRO_PSP/EBOOT.PBP` in **PPSSPP**).
+3. Launch **Balatro PSP** from the XMB and play!
+
 ## Features
 - **Full Poker Engine (`src/core/`)**: All 13 poker hands (`High Card` through `Flush Five`, including Ace-low straights and Royal Flush), authentic Chips × Mult calculation, hand leveling, and Ante 1–8+ Blind scaling.
 - **All 150 Jokers**: Complete catalog with unique authentic logic for every Joker (no generic fallback), left-to-right scoring hooks (including `Blueprint` and `Brainstorm`), per-Joker runtime state & scaling, held-in-hand & retrigger hooks, Joker Editions (`Foil`, `Holographic`, `Polychrome`, `Negative`), Stake stickers (*Eternal*, *Perishable*, *Rental*), and in-tray reordering (`L`/`R`).

@@ -44,6 +44,7 @@ public:
     SDL_Texture* tags() const { return texTags_; }
     SDL_Texture* stickers() const { return texStickers_; }
     SDL_Texture* buttons() const { return texButtons_; }
+    SDL_Texture* githubIcon() const { return texGithub_; }
     SDL_Texture* shopSign() const { return texShopSign_; }
     SDL_Texture* logo() const { return texLogo_; }
     SDL_Texture* blindChips() const { return texBlindChips_; }
@@ -72,6 +73,7 @@ private:
     SDL_Texture* texTags_ = nullptr;
     SDL_Texture* texStickers_ = nullptr;
     SDL_Texture* texButtons_ = nullptr;
+    SDL_Texture* texGithub_ = nullptr;
     SDL_Texture* texShopSign_ = nullptr;
     SDL_Texture* texLogo_ = nullptr;
     SDL_Texture* texBlindChips_ = nullptr;

@@ -32,6 +32,7 @@ bool Assets::load(SDL_Renderer* renderer) {
     texTags_ = loadTexture("assets/textures/tags.png");
     texStickers_ = loadTexture("assets/textures/stickers.png");
     texButtons_ = loadTexture("assets/textures/buttons.png");
+    texGithub_ = loadTexture("assets/textures/github.png");
     texShopSign_ = loadTexture("assets/textures/shop_sign.png");
     texLogo_ = loadTexture("assets/textures/logo.png");
     texBlindChips_ = loadTexture("assets/textures/blind_chips.png");
@@ -65,6 +66,7 @@ void Assets::unload() {
     destroyTex(texTags_);
     destroyTex(texStickers_);
     destroyTex(texButtons_);
+    destroyTex(texGithub_);
     destroyTex(texShopSign_);
     destroyTex(texLogo_);
     destroyTex(texBlindChips_);

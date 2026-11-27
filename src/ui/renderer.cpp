@@ -105,107 +105,231 @@ void GameRenderer::drawMainMenu(const UIAnimator& anim, const LobbyUIState& lobb
     drawLobbyBackground(anim.time());
 
     const float t = anim.time();
-    const int logoBob = static_cast<int>(std::sin(t * 2.2f) * 4.0f);
-    const int cardBobL = static_cast<int>(std::sin(t * 2.6f + 1.1f) * 5.0f);
-    const int cardBobR = static_cast<int>(std::sin(t * 2.6f + 3.2f) * 5.0f);
+    const int logoBob = static_cast<int>(std::sin(t * 2.1f) * 3.5f);
+    const int aceBob = static_cast<int>(std::sin(t * 2.5f + 0.8f) * 2.5f);
 
-    // Floating Ace of Spades on the left
-    Card ace{};
-    ace.rank = Rank::Ace;
-    ace.suit = Suit::Spades;
-    drawCard(ace, 68, 66 + cardBobL, false, false, false);
+    // Top-right version badge (authentic Balatro style)
+    assets_.drawText("v1.0-PSP", kScreenWidth - 30, 8, {230, 232, 236, 220}, FontSize::Tiny, true);
 
-    // Floating Jimbo Joker on the right
-    drawJokerSprite(JokerId::Joker, kScreenWidth - 68 - kCardW, 66 + cardBobR, false, false);
-
-    // Balatro Logo centered at top
+    // Balatro Logo centered large + Ace of Spades right in the center of the "A"
     if (SDL_Texture* logo = assets_.logo()) {
-        SDL_Rect dst{(kScreenWidth - 168) / 2, 22 + logoBob, 168, 109};
+        const int lw = 210;
+        const int lh = 136;
+        SDL_Rect dst{(kScreenWidth - lw) / 2, 20 + logoBob, lw, lh};
         SDL_RenderCopy(r_, logo, nullptr, &dst);
     } else {
-        assets_.drawText("BALATRO", kScreenWidth / 2, 54 + logoBob, kColGold, FontSize::Large, true);
+        assets_.drawText("BALATRO", kScreenWidth / 2, 58 + logoBob, kColGold, FontSize::Large, true);
     }
 
-    // Roguelite Profile Stats bar
-    drawPanel(54, 140, 372, 18, {20, 24, 32, 220}, {214, 168, 52, 200});
+    // Iconic Ace of Spades centered inside the BALATRO logo
+    {
+        Card ace{};
+        ace.rank = Rank::Ace;
+        ace.suit = Suit::Spades;
+        drawCard(ace, (kScreenWidth - kCardW) / 2, 62 + aceBob, false, false, false);
+    }
+
+    // Subtle compact stats pill just above the dock
     const std::string statsLine =
         "Best Ante: " + std::to_string(lobby.profile.bestAnte) +
-        "  |  Best Hand: " + std::to_string(lobby.profile.bestHandScore) +
         "  |  Wins: " + std::to_string(lobby.profile.totalWins) +
         "  |  Jokers: " + std::to_string(lobby.profile.discoveredJokerCount()) + "/150";
-    assets_.drawText(statsLine, kScreenWidth / 2, 143, kColGold, FontSize::Tiny, true);
+    assets_.drawText(statsLine, kScreenWidth / 2, 174, {236, 218, 152, 235}, FontSize::Tiny, true);
 
-    // Classic Balatro bottom button dock (4 buttons if a mid-run save exists, else 3)
+    // Bottom-left Profile P1 box (authentic Balatro reference)
+    drawPanel(10, 194, 62, 52, {34, 42, 50, 242}, {88, 102, 116, 255});
+    assets_.drawText("Profile", 41, 198, kColWhite, FontSize::Tiny, true);
+    drawPanel(17, 213, 48, 22, {104, 116, 126, 240}, {148, 160, 170, 255});
+    assets_.drawText("P1", 41, 218, kColWhite, FontSize::Small, true);
+
+    // Center Main Dock (authentic Balatro colors: PLAY Blue, OPTIONS Orange, QUIT Red, COLLECTION Green)
     const bool hasSave = lobby.runSave.valid;
-    drawPanel(36, 170, 408, 62, {24, 30, 38, 238}, {78, 92, 108, 255});
+    drawPanel(78, 192, 330, 56, {34, 42, 50, 245}, {88, 102, 116, 255});
 
     struct MenuBtn {
         const char* label;
         std::string sub;
+        int width;
         SDL_Color fill;
         SDL_Color border;
     };
 
     if (hasSave) {
-        const std::string saveSub = "Ante " + std::to_string(lobby.runSave.ante) +
-                                    "  $" + std::to_string(lobby.runSave.money);
-        const MenuBtn btns[4] = {
-            {"CONTINUE",   saveSub, {40, 148, 76, 255},  {126, 232, 158, 255}},
-            {"NEW RUN",    "",      {32, 114, 216, 255}, {132, 200, 255, 255}},
-            {"COLLECTION", "",      {214, 132, 34, 255}, {255, 208, 116, 255}},
-            {"QUIT",       "",      {204, 52, 46, 255},  {255, 136, 128, 255}},
+        const std::string saveSub = "A" + std::to_string(lobby.runSave.ante) + " $" + std::to_string(lobby.runSave.money);
+        const MenuBtn btns[5] = {
+            {"CONTINUE", saveSub, 72, {42, 168, 106, 255}, {126, 236, 176, 255}},
+            {"NEW",      "",      48, {24, 134, 240, 255}, {126, 202, 255, 255}},
+            {"OPTIONS",  "",      64, {236, 152, 24, 255}, {255, 214, 112, 255}},
+            {"QUIT",     "",      52, {228, 58, 58, 255},  {255, 146, 142, 255}},
+            {"COLL.",    "",      62, {52, 176, 114, 255}, {136, 236, 182, 255}},
         };
-        for (int i = 0; i < 4; ++i) {
-            const bool sel = (lobby.menuCursor == i);
-            const int bw = 92;
-            const int bh = 40;
-            const int bx = 46 + i * 99;
-            const int by = 181 - (sel ? 3 : 0);
+        int curX = 85;
+        for (int i = 0; i < 5; ++i) {
+            const bool sel = (!lobby.optionsOpen && !lobby.githubOpen && lobby.menuCursor == i);
+            const int bw = btns[i].width;
+            const int bh = 42;
+            const int by = 199 - (sel ? 3 : 0);
 
-            drawPanel(bx, by, bw, bh, btns[i].fill, sel ? kColGold : btns[i].border);
+            drawPanel(curX, by, bw, bh, btns[i].fill, sel ? kColGold : btns[i].border);
             if (sel) {
-                SDL_Rect r2{bx - 2, by - 2, bw + 4, bh + 4};
+                SDL_Rect r2{curX - 2, by - 2, bw + 4, bh + 4};
                 SDL_SetRenderDrawColor(r_, 255, 215, 64, 255);
                 SDL_RenderDrawRect(r_, &r2);
             }
             if (!btns[i].sub.empty()) {
-                assets_.drawText(btns[i].label, bx + bw / 2, by + 6, kColWhite, FontSize::Small, true);
-                assets_.drawText(btns[i].sub, bx + bw / 2, by + 22, kColGold, FontSize::Tiny, true);
+                assets_.drawText(btns[i].label, curX + bw / 2, by + 6, kColWhite, FontSize::Tiny, true);
+                assets_.drawText(btns[i].sub, curX + bw / 2, by + 22, kColGold, FontSize::Tiny, true);
             } else {
-                assets_.drawText(btns[i].label, bx + bw / 2, by + 13, kColWhite, FontSize::Small, true);
+                assets_.drawText(btns[i].label, curX + bw / 2, by + 14, kColWhite, FontSize::Small, true);
             }
+            curX += bw + 4;
         }
     } else {
-        const MenuBtn btns[3] = {
-            {"PLAY",       "", {32, 114, 216, 255}, {132, 200, 255, 255}},
-            {"COLLECTION", "", {214, 132, 34, 255}, {255, 208, 116, 255}},
-            {"QUIT",       "", {204, 52, 46, 255},  {255, 136, 128, 255}},
+        const MenuBtn btns[4] = {
+            {"PLAY",       "", 80, {24, 134, 240, 255}, {126, 202, 255, 255}},
+            {"OPTIONS",    "", 72, {236, 152, 24, 255}, {255, 214, 112, 255}},
+            {"QUIT",       "", 58, {228, 58, 58, 255},  {255, 146, 142, 255}},
+            {"COLLECTION", "", 88, {52, 176, 114, 255}, {136, 236, 182, 255}},
         };
-        for (int i = 0; i < 3; ++i) {
-            const bool sel = (lobby.menuCursor == i);
-            const int bw = 114;
-            const int bh = 38;
-            const int bx = 58 + i * 125;
-            const int by = 182 - (sel ? 3 : 0);
+        int curX = 86;
+        for (int i = 0; i < 4; ++i) {
+            const bool sel = (!lobby.optionsOpen && !lobby.githubOpen && lobby.menuCursor == i);
+            const int bw = btns[i].width;
+            const int bh = 42;
+            const int by = 199 - (sel ? 3 : 0);
 
-            drawPanel(bx, by, bw, bh, btns[i].fill, sel ? kColGold : btns[i].border);
+            drawPanel(curX, by, bw, bh, btns[i].fill, sel ? kColGold : btns[i].border);
             if (sel) {
-                SDL_Rect r2{bx - 2, by - 2, bw + 4, bh + 4};
+                SDL_Rect r2{curX - 2, by - 2, bw + 4, bh + 4};
                 SDL_SetRenderDrawColor(r_, 255, 215, 64, 255);
                 SDL_RenderDrawRect(r_, &r2);
             }
-            assets_.drawText(btns[i].label, bx + bw / 2, by + 11, kColWhite, FontSize::Medium, true);
+            assets_.drawText(btns[i].label, curX + bw / 2, by + (i == 0 ? 11 : 14), kColWhite,
+                             (i == 0) ? FontSize::Medium : FontSize::Small, true);
+            curX += bw + 5;
         }
     }
 
-    // Footer hints with real PlayStation icons
-    drawButtonIcon(BtnIcon::Left, 48, 245, 13);
-    drawButtonIcon(BtnIcon::Right, 62, 245, 13);
-    assets_.drawText("Select", 78, 247, kColWhite, FontSize::Tiny, false);
-    drawButtonIcon(BtnIcon::Cross, 132, 245, 13);
-    assets_.drawText("Confirm", 148, 247, kColWhite, FontSize::Tiny, false);
-    assets_.drawText("|  SELECT: Mute  |  START: Exit", 206, 247, kColWhite, FontSize::Tiny, false);
-    assets_.drawText("v0.9", kScreenWidth - 16, 254, kColMuted, FontSize::Tiny, true);
+    // Bottom-right GitHub button (replaces Discord / Twitter / Language)
+    {
+        const int ghIdx = hasSave ? 5 : 4;
+        const bool sel = (!lobby.optionsOpen && !lobby.githubOpen && lobby.menuCursor == ghIdx);
+        const int gx = 414;
+        const int gy = 194 - (sel ? 3 : 0);
+        const int gw = 56;
+        const int gh = 52;
+        drawPanel(gx, gy, gw, gh, sel ? SDL_Color{54, 66, 82, 250} : SDL_Color{34, 42, 50, 242},
+                  sel ? kColGold : SDL_Color{88, 102, 116, 255});
+        if (sel) {
+            SDL_Rect r2{gx - 2, gy - 2, gw + 4, gh + 4};
+            SDL_SetRenderDrawColor(r_, 255, 215, 64, 255);
+            SDL_RenderDrawRect(r_, &r2);
+        }
+        if (SDL_Texture* ghTex = assets_.githubIcon()) {
+            SDL_Rect dst{gx + (gw - 24) / 2, gy + 7, 24, 24};
+            SDL_RenderCopy(r_, ghTex, nullptr, &dst);
+        }
+        assets_.drawText("GitHub", gx + gw / 2, gy + 35, sel ? kColGold : kColWhite, FontSize::Tiny, true);
+    }
+
+    // Compact footer hints
+    drawButtonIcon(BtnIcon::Left, 76, 253, 13);
+    drawButtonIcon(BtnIcon::Right, 90, 253, 13);
+    assets_.drawText("Select", 106, 255, kColWhite, FontSize::Tiny, false);
+    drawButtonIcon(BtnIcon::Cross, 158, 253, 13);
+    assets_.drawText("Confirm", 174, 255, kColWhite, FontSize::Tiny, false);
+    assets_.drawText("|  SELECT: Mute  |  START: Exit", 232, 255, kColWhite, FontSize::Tiny, false);
+
+    // Compact GitHub mini-popup (does NOT cover the whole screen!)
+    if (lobby.githubOpen) {
+        const int mx = 92;
+        const int my = 74;
+        const int mw = 296;
+        const int mh = 104;
+        drawPanel(mx, my, mw, mh, {20, 26, 34, 248}, kColGold);
+        if (SDL_Texture* ghTex = assets_.githubIcon()) {
+            SDL_Rect dst{mx + 14, my + 12, 24, 24};
+            SDL_RenderCopy(r_, ghTex, nullptr, &dst);
+        }
+        assets_.drawText("BALATRO PSP - GITHUB", mx + 162, my + 16, kColGold, FontSize::Medium, true);
+        drawPanel(mx + 14, my + 42, mw - 28, 22, kColSubPanel, {92, 168, 255, 255});
+        assets_.drawText("github.com/Andre-SAZ/balatro-psp", kScreenWidth / 2, my + 47, kColBlue, FontSize::Small, true);
+        assets_.drawText("by Andre (IFSP - Brazil)", mx + 92, my + 78, kColMuted, FontSize::Tiny, true);
+        drawIconButton(mx + mw - 92, my + 72, 78, 22, {176, 46, 44, 255}, {255, 136, 128, 255},
+                       BtnIcon::Circle, "CLOSE", kColWhite, FontSize::Tiny);
+    }
+
+    if (lobby.optionsOpen) {
+        drawOptionsMenu(anim, lobby);
+    }
+}
+
+void GameRenderer::drawOptionsMenu(const UIAnimator& anim, const LobbyUIState& lobby) {
+    (void)anim;
+    SDL_Rect bg{0, 0, kScreenWidth, kScreenHeight};
+    SDL_SetRenderDrawColor(r_, 8, 12, 18, 196);
+    SDL_RenderFillRect(r_, &bg);
+
+    const int px = 94;
+    const int py = 18;
+    const int pw = 292;
+    const int ph = 236;
+    drawPanel(px, py, pw, ph, {22, 28, 36, 252}, kColGold);
+
+    assets_.drawText("OPTIONS", kScreenWidth / 2, py + 8, kColGold, FontSize::Large, true);
+    assets_.drawText("Settings are saved automatically to your profile",
+                     kScreenWidth / 2, py + 30, kColMuted, FontSize::Tiny, true);
+
+    static constexpr const char* kSpeedLabels[3] = {"1x", "2x", "4x"};
+    const int spdIdx = std::clamp(lobby.pause.speedLevel, 0, 2);
+    const std::string musVal = lobby.pause.muted ? "MUTED" : (std::to_string(lobby.pause.musicVolume) + "%");
+    const std::string sfxVal = lobby.pause.muted ? "MUTED" : (std::to_string(lobby.pause.sfxVolume) + "%");
+    const std::string unlVal = lobby.profile.unlockAll ? "ON" : "OFF";
+    const char* resetLabel = lobby.confirmResetProfile ? "CONFIRM RESET PROFILE?" : "RESET PROFILE";
+
+    struct Row {
+        const char* label;
+        std::string value;
+        SDL_Color activeFill;
+        bool hasArrows;
+    };
+    const Row rows[6] = {
+        {"GAME SPEED",   kSpeedLabels[spdIdx], {34, 96, 174, 255},  true},
+        {"MUSIC VOLUME", musVal,               {34, 96, 174, 255},  true},
+        {"SFX VOLUME",   sfxVal,               {34, 96, 174, 255},  true},
+        {"UNLOCK ALL",   unlVal,               {118, 66, 168, 255}, true},
+        {resetLabel,     "",                   {186, 46, 44, 255},  false},
+        {"BACK",         "",                   {40, 126, 76, 255},  false},
+    };
+
+    const int rx = px + 14;
+    const int rw = pw - 28;
+    const int rh = 22;
+    for (int i = 0; i < 6; ++i) {
+        const int ry = py + 48 + i * 26;
+        const bool sel = (lobby.optionsCursor == i);
+        drawPanel(rx, ry, rw, rh, sel ? rows[i].activeFill : kColSubPanel, sel ? kColGold : kColBorder);
+        if (sel) {
+            SDL_Rect hl{rx - 1, ry - 1, rw + 2, rh + 2};
+            SDL_SetRenderDrawColor(r_, 255, 215, 64, 255);
+            SDL_RenderDrawRect(r_, &hl);
+        }
+        if (rows[i].hasArrows) {
+            assets_.drawText(rows[i].label, rx + 10, ry + 5, kColWhite, FontSize::Small, false);
+            const std::string valTxt = "< " + rows[i].value + " >";
+            assets_.drawText(valTxt, rx + rw - 44, ry + 5, sel ? kColGold : kColWhite, FontSize::Small, true);
+        } else {
+            assets_.drawText(rows[i].label, rx + rw / 2, ry + 5, kColWhite, FontSize::Small, true);
+        }
+    }
+
+    drawButtonIcon(BtnIcon::Cross, 114, py + ph - 18, 13);
+    assets_.drawText("Confirm", 130, py + ph - 16, kColMuted, FontSize::Tiny, false);
+    drawButtonIcon(BtnIcon::Left, 184, py + ph - 18, 13);
+    drawButtonIcon(BtnIcon::Right, 198, py + ph - 18, 13);
+    assets_.drawText("Adjust", 214, py + ph - 16, kColMuted, FontSize::Tiny, false);
+    drawButtonIcon(BtnIcon::Circle, 266, py + ph - 18, 13);
+    assets_.drawText("Back", 282, py + ph - 16, kColMuted, FontSize::Tiny, false);
 }
 
 void GameRenderer::drawDeckSelect(const UIAnimator& anim, const LobbyUIState& lobby) {
@@ -1809,16 +1933,16 @@ void GameRenderer::drawPauseMenu(const GameState& game, const LobbyUIState& lobb
     SDL_RenderFillRect(r_, &bg);
 
     const int px = 104;
-    const int py = 20;
+    const int py = 12;
     const int pw = 272;
-    const int ph = 232;
+    const int ph = 248;
     drawPanel(px, py, pw, ph, {22, 28, 36, 250}, kColGold);
 
-    assets_.drawText("PAUSED", kScreenWidth / 2, py + 8, kColGold, FontSize::Large, true);
+    assets_.drawText("PAUSED", kScreenWidth / 2, py + 6, kColGold, FontSize::Large, true);
     const std::string sub = std::string(getDeckDef(game.deckType()).name) +
                             " | Ante " + std::to_string(game.ante()) +
                             " | Seed: " + game.seedText();
-    assets_.drawText(sub, kScreenWidth / 2, py + 30, kColMuted, FontSize::Tiny, true);
+    assets_.drawText(sub, kScreenWidth / 2, py + 28, kColMuted, FontSize::Tiny, true);
 
     static constexpr const char* kSpeedLabels[3] = {"1x", "2x", "4x"};
     const int spdIdx = std::clamp(lobby.pause.speedLevel, 0, 2);
@@ -1831,20 +1955,21 @@ void GameRenderer::drawPauseMenu(const GameState& game, const LobbyUIState& lobb
         SDL_Color activeFill;
         bool hasArrows;
     };
-    const Row rows[6] = {
-        {"RESUME",           "",                         {34, 122, 74, 255},  false},
-        {"GAME SPEED",       kSpeedLabels[spdIdx],       {34, 96, 174, 255},  true},
-        {"MUSIC VOLUME",     musVal,                     {34, 96, 174, 255},  true},
-        {"SFX VOLUME",       sfxVal,                     {34, 96, 174, 255},  true},
-        {"NEW RUN",          "",                         {184, 114, 30, 255}, false},
-        {"SAVE & MAIN MENU", "",                         {176, 46, 44, 255},  false},
+    const Row rows[7] = {
+        {"RESUME",           "",                   {34, 122, 74, 255},  false},
+        {"GAME SPEED",       kSpeedLabels[spdIdx], {34, 96, 174, 255},  true},
+        {"MUSIC VOLUME",     musVal,               {34, 96, 174, 255},  true},
+        {"SFX VOLUME",       sfxVal,               {34, 96, 174, 255},  true},
+        {"NEW RUN",          "",                   {184, 114, 30, 255}, false},
+        {"SAVE & MAIN MENU", "",                   {154, 52, 86, 255},  false},
+        {"SAVE & QUIT GAME", "",                   {186, 42, 42, 255},  false},
     };
 
     const int rx = px + 14;
     const int rw = pw - 28;
-    const int rh = 22;
-    for (int i = 0; i < 6; ++i) {
-        const int ry = py + 48 + i * 26;
+    const int rh = 20;
+    for (int i = 0; i < 7; ++i) {
+        const int ry = py + 44 + i * 24;
         const bool sel = (lobby.pause.cursor == i);
         const SDL_Color fill = sel ? rows[i].activeFill : kColSubPanel;
         const SDL_Color border = sel ? kColGold : kColBorder;
@@ -1856,11 +1981,11 @@ void GameRenderer::drawPauseMenu(const GameState& game, const LobbyUIState& lobb
         }
 
         if (rows[i].hasArrows) {
-            assets_.drawText(rows[i].label, rx + 10, ry + 5, kColWhite, FontSize::Small, false);
+            assets_.drawText(rows[i].label, rx + 10, ry + 4, kColWhite, FontSize::Small, false);
             const std::string valTxt = "< " + rows[i].value + " >";
-            assets_.drawText(valTxt, rx + rw - 44, ry + 5, sel ? kColGold : kColWhite, FontSize::Small, true);
+            assets_.drawText(valTxt, rx + rw - 44, ry + 4, sel ? kColGold : kColWhite, FontSize::Small, true);
         } else {
-            assets_.drawText(rows[i].label, rx + rw / 2, ry + 5, kColWhite, FontSize::Small, true);
+            assets_.drawText(rows[i].label, rx + rw / 2, ry + 4, kColWhite, FontSize::Small, true);
         }
     }
 
