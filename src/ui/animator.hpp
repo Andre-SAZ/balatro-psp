@@ -92,6 +92,8 @@ public:
     void spawnBurst(float x, float y, int count, uint8_t r, uint8_t g, uint8_t b);
     void notifyMoneyChange(int delta);
     void popAllHandCards();
+    void setJokerTrayLayout(int jokerCount, int maxSlots);
+    void triggerJokerNotice(int jokerIdx, const std::string& text, bool isMult, bool isGold, AudioManager* audio = nullptr);
 
     int shakeX() const;
     int shakeY() const;
@@ -130,11 +132,14 @@ private:
     void computeHandTargets(const std::vector<Card>& hand, int cursorIdx, bool allowCursor);
     void updateScoring(float dt, AudioManager* audio);
     void spawnPopup(float x, float y, const std::string& text, bool isMult, bool isGold = false);
+    float jokerCenterX(int jokerIdx) const;
 
     float time_ = 0.0f;
     float speedMultiplier_ = 1.0f;
     std::unordered_map<int, CardVisual> handVisuals_;
-    std::array<float, 5> jokerPops_{};
+    std::array<float, 20> jokerPops_{};
+    int jokerTrayCount_ = 0;
+    int jokerTrayMaxSlots_ = 5;
 
     ScoringStage stage_ = ScoringStage::Idle;
     float stageTimer_ = 0.0f;

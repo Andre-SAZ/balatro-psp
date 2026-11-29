@@ -20,10 +20,11 @@ struct CachedText {
 };
 
 enum class FontSize : uint8_t {
-    Tiny = 0,   // 11pt
-    Small = 1,  // 12pt
-    Medium = 2, // 16pt
-    Large = 3   // 20pt
+    Micro = 0,  // 9pt
+    Tiny = 1,   // 11pt
+    Small = 2,  // 12pt
+    Medium = 3, // 16pt
+    Large = 4   // 20pt
 };
 
 class Assets {
@@ -83,6 +84,7 @@ private:
     SDL_Texture* texChips_ = nullptr;
     SDL_Texture* texUiAssets_ = nullptr;
 
+    TTF_Font* fontMicro_ = nullptr;
     TTF_Font* fontTiny_ = nullptr;
     TTF_Font* fontSmall_ = nullptr;
     TTF_Font* fontMed_ = nullptr;

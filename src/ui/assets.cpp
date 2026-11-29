@@ -88,11 +88,13 @@ bool Assets::load(SDL_Renderer* renderer) {
     texChips_ = loadTexture("assets/textures/chips.png");
     texUiAssets_ = loadTexture("assets/textures/ui_assets.png");
 
+    fontMicro_ = TTF_OpenFont("assets/fonts/m6x11plus.ttf", 9);
     fontTiny_ = TTF_OpenFont("assets/fonts/m6x11plus.ttf", 11);
     fontSmall_ = TTF_OpenFont("assets/fonts/m6x11plus.ttf", 12);
     fontMed_ = TTF_OpenFont("assets/fonts/m6x11plus.ttf", 16);
     fontLarge_ = TTF_OpenFont("assets/fonts/m6x11plus.ttf", 20);
 
+    configurePixelFont(fontMicro_);
     configurePixelFont(fontTiny_);
     configurePixelFont(fontSmall_);
     configurePixelFont(fontMed_);
@@ -127,6 +129,7 @@ void Assets::unload() {
     destroyTex(texChips_);
     destroyTex(texUiAssets_);
 
+    closeFont(fontMicro_);
     closeFont(fontTiny_);
     closeFont(fontSmall_);
     closeFont(fontMed_);
@@ -144,6 +147,7 @@ void Assets::clearTextCache() {
 
 TTF_Font* Assets::getFont(FontSize size) const {
     switch (size) {
+        case FontSize::Micro:  return fontMicro_ ? fontMicro_ : fontTiny_;
         case FontSize::Tiny:   return fontTiny_;
         case FontSize::Small:  return fontSmall_;
         case FontSize::Medium: return fontMed_;
@@ -154,6 +158,7 @@ TTF_Font* Assets::getFont(FontSize size) const {
 
 int Assets::letterSpacing(FontSize size) const {
     switch (size) {
+        case FontSize::Micro:  return 1;
         case FontSize::Tiny:   return 1;
         case FontSize::Small:  return 1;
         case FontSize::Medium: return 2;

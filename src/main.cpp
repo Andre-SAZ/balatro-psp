@@ -1228,6 +1228,14 @@ int main(int argc, char* argv[]) {
             }
         }
 
+        animator.setJokerTrayLayout(static_cast<int>(game.jokers().size()), game.maxJokerSlots());
+        {
+            const auto notices = game.consumeJokerNotices();
+            for (const auto& n : notices) {
+                animator.triggerJokerNotice(n.jokerIndex, n.text, n.isMult, n.isGold, &audio);
+            }
+        }
+
         if (inRunPhase && game.money() != prevMoney) {
             animator.notifyMoneyChange(game.money() - prevMoney);
         }

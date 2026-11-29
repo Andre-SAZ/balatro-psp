@@ -332,6 +332,33 @@ void UIAnimator::popAllHandCards() {
     }
 }
 
+void UIAnimator::setJokerTrayLayout(int jokerCount, int maxSlots) {
+    jokerTrayCount_ = std::max(0, jokerCount);
+    jokerTrayMaxSlots_ = std::max(1, maxSlots);
+}
+
+float UIAnimator::jokerCenterX(int jokerIdx) const {
+    const int jSlots = std::max(1, std::max(jokerTrayMaxSlots_, jokerTrayCount_));
+    const int jStartX = (jSlots <= 5) ? 136 : 134;
+    const int jStep = (jSlots <= 5) ? 44 : std::max(18, (222 - kCardW) / std::max(1, jSlots - 1));
+    return static_cast<float>(jStartX + jokerIdx * jStep) + kCardW * 0.5f;
+}
+
+void UIAnimator::triggerJokerNotice(int jokerIdx, const std::string& text, bool isMult, bool isGold, AudioManager* audio) {
+    if (text.empty()) return;
+    float px = 245.0f;
+    if (jokerIdx >= 0 && jokerIdx < static_cast<int>(jokerPops_.size())) {
+        jokerPops_[jokerIdx] = 1.0f;
+        px = jokerCenterX(jokerIdx);
+    }
+    spawnPopup(px, 66.0f, text, isMult, isGold);
+    if (audio) {
+        if (isGold) audio->play(Sfx::Coin);
+        else if (isMult) audio->play(Sfx::MultHit);
+        else audio->play(Sfx::Chips);
+    }
+}
+
 int UIAnimator::shakeX() const {
     if (shakeTimer_ <= 0.0f) return 0;
     return static_cast<int>(std::sin(time_ * 95.0f) * shakeStrength_);
@@ -450,57 +477,54 @@ void UIAnimator::updateScoring(float dt, AudioManager* audio) {
             triggerStep_ = 0;
         }
     } else if (stage_ == ScoringStage::CardTriggers) {
-        const auto& scoringIdxs = breakdown_.eval.scoringIndices;
-        if (triggerStep_ < static_cast<int>(scoringIdxs.size())) {
-            if (stageTimer_ >= 0.28f) {
+        const auto& steps = breakdown_.cardSteps;
+        if (triggerStep_ < static_cast<int>(steps.size())) {
+            const float stepDelay = (steps[triggerStep_].triggerIndex > 0) ? 0.24f : 0.28f;
+            if (stageTimer_ >= stepDelay) {
                 stageTimer_ = 0.0f;
-                const int idx = scoringIdxs[triggerStep_];
+                const auto& step = steps[triggerStep_];
+                const int idx = step.cardIndex;
+                if (idx < 0 || idx >= static_cast<int>(scoringCards_.size())) {
+                    ++triggerStep_;
+                    return;
+                }
                 activePlayedIdx_ = idx;
-                const Card& c = scoringCards_[idx];
                 CardVisual& sv = scoringVisuals_[idx];
 
                 sv.pop = 1.0f;
-                if (c.debuffed) {
+                if (step.debuffed) {
                     if (audio) audio->play(Sfx::Cancel);
                     spawnPopup(sv.targetX + kCardW * 0.5f, sv.targetY - 6.0f, "DEBUFF", true);
                     ++triggerStep_;
                     return;
                 }
 
-                int cardChips = c.baseChips() + c.bonusChips;
-                if (c.enhancement == Enhancement::Bonus) cardChips += 30;
-                if (c.edition == Edition::Foil) cardChips += 50;
+                if (step.triggerIndex > 0) {
+                    if (step.retriggerJokerIdx >= 0 && step.retriggerJokerIdx < static_cast<int>(jokerPops_.size())) {
+                        jokerPops_[step.retriggerJokerIdx] = 1.0f;
+                        spawnPopup(jokerCenterX(step.retriggerJokerIdx), 64.0f, "Again!", false, true);
+                    } else {
+                        spawnPopup(sv.targetX + kCardW * 0.5f, sv.targetY + kCardH + 4.0f, "Again!", false, true);
+                    }
+                }
 
-                displayedChips_ += cardChips;
+                displayedChips_ += step.chipsDelta;
                 chipsPulse_ = 1.0f;
                 if (audio) audio->play(Sfx::Chips);
                 spawnPopup(sv.targetX + kCardW * 0.5f, sv.targetY - 6.0f,
-                           "+" + std::to_string(cardChips), false);
+                           "+" + std::to_string(step.chipsDelta), false);
+
+                if (step.multDelta != 0) {
+                    displayedMultF_ += static_cast<double>(step.multDelta);
+                }
+                if (step.multNum != step.multDen && step.multDen > 0) {
+                    displayedMultF_ = std::max(1.0, displayedMultF_ * static_cast<double>(step.multNum) / static_cast<double>(step.multDen));
+                }
+                displayedMult_ = std::max<int64_t>(1, static_cast<int64_t>(std::llround(displayedMultF_)));
 
                 float extraPopupY = sv.targetY - 18.0f;
-                if (c.enhancement == Enhancement::Mult) {
-                    displayedMultF_ += 4.0;
-                    displayedMult_ = std::max<int64_t>(1, static_cast<int64_t>(std::llround(displayedMultF_)));
-                    multPulse_ = 1.0f;
-                    if (audio) audio->play(Sfx::MultHit);
-                    spawnPopup(sv.targetX + kCardW * 0.5f, extraPopupY, "+4", true);
-                    extraPopupY -= 12.0f;
-                } else if (c.enhancement == Enhancement::Glass) {
-                    displayedMultF_ *= 2.0;
-                    displayedMult_ = std::max<int64_t>(1, static_cast<int64_t>(std::llround(displayedMultF_)));
-                    multPulse_ = 1.0f;
-                    if (audio) audio->play(Sfx::MultHit);
-                    spawnPopup(sv.targetX + kCardW * 0.5f, extraPopupY, "X2", true);
-                    extraPopupY -= 12.0f;
-                }
-
-                for (const auto& cp : breakdown_.cardPopups) {
-                    if (cp.cardIndex != idx) continue;
+                for (const auto& cp : step.popups) {
                     if (cp.isMult) {
-                        if (cp.text == "+20") displayedMultF_ += 20.0;
-                        else if (cp.text == "+10") displayedMultF_ += 10.0;
-                        else if (cp.text == "X1.5") displayedMultF_ *= 1.5;
-                        displayedMult_ = std::max<int64_t>(1, static_cast<int64_t>(std::llround(displayedMultF_)));
                         multPulse_ = 1.0f;
                         if (audio) audio->play(Sfx::MultHit);
                     } else if (cp.isGold) {
@@ -510,24 +534,28 @@ void UIAnimator::updateScoring(float dt, AudioManager* audio) {
                     extraPopupY -= 12.0f;
                 }
 
-                for (const auto& ev : breakdown_.jokerEvents) {
-                    if (ev.cardIndex == idx) {
-                        if (ev.jokerIndex >= 0 && ev.jokerIndex < 5) {
-                            jokerPops_[ev.jokerIndex] = 1.0f;
-                            const float jx = 136.0f + ev.jokerIndex * 44.0f + kCardW * 0.5f;
-                            spawnPopup(jx, 64.0f, ev.label, ev.multDelta != 0 || ev.multNum != ev.multDen);
-                        }
-                        displayedChips_ += ev.chipsDelta;
-                        if (ev.multDelta != 0) displayedMultF_ += static_cast<double>(ev.multDelta);
-                        if (ev.multNum != ev.multDen && ev.multDen > 0) {
-                            displayedMultF_ = std::max(1.0, displayedMultF_ * static_cast<double>(ev.multNum) / static_cast<double>(ev.multDen));
-                        }
-                        displayedMult_ = std::max<int64_t>(1, static_cast<int64_t>(std::llround(displayedMultF_)));
-                        if (ev.chipsDelta != 0) chipsPulse_ = 1.0f;
-                        if (ev.multDelta != 0 || ev.multNum != ev.multDen) {
-                            multPulse_ = 1.0f;
-                            if (audio) audio->play(Sfx::MultHit);
-                        }
+                // Track vertical offset per Joker slot so dual-stat Jokers (Walkie Talkie, Scholar) don't overlap
+                std::array<int, 20> slotStack{};
+                for (const auto& ev : step.jokerEvents) {
+                    if (ev.jokerIndex >= 0 && ev.jokerIndex < static_cast<int>(jokerPops_.size())) {
+                        jokerPops_[ev.jokerIndex] = 1.0f;
+                        const float jx = jokerCenterX(ev.jokerIndex);
+                        const float jy = 64.0f + static_cast<float>(slotStack[ev.jokerIndex]) * 13.0f;
+                        ++slotStack[ev.jokerIndex];
+                        spawnPopup(jx, jy, ev.label, !ev.isGold && (ev.multDelta != 0 || ev.multNum != ev.multDen), ev.isGold);
+                    }
+                    displayedChips_ += ev.chipsDelta;
+                    if (ev.multDelta != 0) displayedMultF_ += static_cast<double>(ev.multDelta);
+                    if (ev.multNum != ev.multDen && ev.multDen > 0) {
+                        displayedMultF_ = std::max(1.0, displayedMultF_ * static_cast<double>(ev.multNum) / static_cast<double>(ev.multDen));
+                    }
+                    displayedMult_ = std::max<int64_t>(1, static_cast<int64_t>(std::llround(displayedMultF_)));
+                    if (ev.chipsDelta != 0) chipsPulse_ = 1.0f;
+                    if (ev.isGold) {
+                        if (audio) audio->play(Sfx::Coin);
+                    } else if (ev.multDelta != 0 || ev.multNum != ev.multDen) {
+                        multPulse_ = 1.0f;
+                        if (audio) audio->play(Sfx::MultHit);
                     }
                 }
 
@@ -566,7 +594,7 @@ void UIAnimator::updateScoring(float dt, AudioManager* audio) {
                     px = it->second.x + kCardW * 0.5f;
                     py = it->second.y - 10.0f;
                 }
-                if (ev.jokerIndex >= 0 && ev.jokerIndex < 5) {
+                if (ev.jokerIndex >= 0 && ev.jokerIndex < static_cast<int>(jokerPops_.size())) {
                     jokerPops_[ev.jokerIndex] = 1.0f;
                 }
                 if (ev.multDelta != 0) {
@@ -601,10 +629,10 @@ void UIAnimator::updateScoring(float dt, AudioManager* audio) {
             if (stageTimer_ >= 0.30f) {
                 stageTimer_ = 0.0f;
                 const auto& ev = handJokerEvents_[triggerStep_];
-                if (ev.jokerIndex >= 0 && ev.jokerIndex < 5) {
+                if (ev.jokerIndex >= 0 && ev.jokerIndex < static_cast<int>(jokerPops_.size())) {
                     jokerPops_[ev.jokerIndex] = 1.0f;
-                    const float jx = 136.0f + ev.jokerIndex * 44.0f + kCardW * 0.5f;
-                    spawnPopup(jx, 64.0f, ev.label, ev.multDelta != 0 || ev.multNum != ev.multDen);
+                    const float jx = jokerCenterX(ev.jokerIndex);
+                    spawnPopup(jx, 64.0f, ev.label, !ev.isGold && (ev.multDelta != 0 || ev.multNum != ev.multDen), ev.isGold);
                 }
                 displayedChips_ += ev.chipsDelta;
                 if (ev.multDelta != 0) {

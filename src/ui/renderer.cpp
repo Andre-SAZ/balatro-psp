@@ -164,6 +164,31 @@ void GameRenderer::drawPanel(int x, int y, int w, int h, SDL_Color fill, SDL_Col
     SDL_RenderDrawRect(r_, &rect);
 }
 
+namespace {
+struct RarityStyle {
+    const char* label;
+    SDL_Color fill;
+    SDL_Color border;
+    int width;
+};
+
+RarityStyle getRarityStyle(uint8_t rarity) {
+    switch (rarity) {
+        case 2:  return {"Uncommon",  {32, 146, 82, 245},  {84, 228, 146, 255}, 48};
+        case 3:  return {"Rare",      {200, 46, 46, 245},  {255, 104, 98, 255}, 28};
+        case 4:  return {"Legendary", {142, 54, 204, 245}, {214, 130, 255, 255}, 50};
+        default: return {"Common",    {26, 112, 218, 245}, {88, 184, 255, 255}, 38};
+    }
+}
+} // namespace
+
+void GameRenderer::drawRarityBadge(uint8_t rarity, int x, int y, bool centered) {
+    const RarityStyle st = getRarityStyle(rarity);
+    const int bx = centered ? (x - st.width / 2) : x;
+    drawPanel(bx, y, st.width, 11, st.fill, st.border);
+    assets_.drawText(st.label, bx + st.width / 2, y + 1, kColWhite, FontSize::Micro, true, false);
+}
+
 void GameRenderer::drawButtonIcon(BtnIcon icon, int x, int y, int size) {
     if (SDL_Texture* tex = assets_.buttons()) {
         SDL_Rect src{static_cast<int>(icon) * 18, 0, 18, 18};
@@ -817,12 +842,11 @@ void GameRenderer::drawCollection(const UIAnimator& anim, const LobbyUIState& lo
     if (isJokers && lobby.collectionCursor < totalJokers) {
         const auto& d = getJokerDef(static_cast<JokerId>(lobby.collectionCursor));
         if (selRevealed) {
-            static constexpr const char* kRarityNames[5] = {"", "Common", "Uncommon", "Rare", "Legendary"};
-            const char* rName = (d.rarity >= 1 && d.rarity <= 4) ? kRarityNames[d.rarity] : "Common";
             const std::string tag = (lobby.profile.unlockAll && !selDiscovered) ? "  [Unlock All]" : "";
+            drawRarityBadge(d.rarity, 28, 201, false);
             assets_.drawText("#" + std::to_string(lobby.collectionCursor + 1) + " " + d.name +
-                             " [" + rName + "]  ($" + std::to_string(d.cost) + ")" + tag,
-                             240, 200, kColGold, FontSize::Small, true);
+                             "  ($" + std::to_string(d.cost) + ")" + tag,
+                             262, 200, kColGold, FontSize::Small, true);
             assets_.drawTextWrapped(d.description, 240, 218, 416, kColWhite, FontSize::Small, true, true, 2);
         } else {
             assets_.drawText("#" + std::to_string(lobby.collectionCursor + 1) + " ???  [Not Discovered]",
@@ -1180,6 +1204,17 @@ void GameRenderer::drawJokerSprite(JokerId id, int x, int y, bool focused, bool 
             SDL_RenderDrawLine(r_, x + 5, y + 4, x + kCardW - 4, y + kCardH - 5);
             SDL_RenderDrawLine(r_, x + kCardW - 5, y + 4, x + 4, y + kCardH - 5);
             SDL_RenderDrawLine(r_, x + kCardW - 4, y + 4, x + 5, y + kCardH - 5);
+        }
+
+        // Rarity-colored border around every visible Joker for quick visual identification
+        const RarityStyle rs = getRarityStyle(def.rarity);
+        SDL_SetRenderDrawColor(r_, rs.border.r, rs.border.g, rs.border.b, isInactive ? 140 : 245);
+        SDL_Rect rbInner{x, y, kCardW, kCardH};
+        SDL_RenderDrawRect(r_, &rbInner);
+        if (!glow && !focused) {
+            SDL_SetRenderDrawColor(r_, rs.fill.r, rs.fill.g, rs.fill.b, isInactive ? 120 : 210);
+            SDL_Rect rbOuter{x - 1, y - 1, kCardW + 2, kCardH + 2};
+            SDL_RenderDrawRect(r_, &rbOuter);
         }
     }
 
@@ -1827,6 +1862,7 @@ void GameRenderer::drawBoosterPackView(const GameState& game, const UIAnimator& 
     }
     std::string title;
     std::string desc;
+    uint8_t jokerRarity = 0;
     if (cursorIdx >= 0 && cursorIdx < n) {
         const PackChoice& ch = choices[cursorIdx];
         if (ch.picked) {
@@ -1834,7 +1870,8 @@ void GameRenderer::drawBoosterPackView(const GameState& game, const UIAnimator& 
             desc = "Pick another card or skip the pack";
         } else if (ch.kind == PackChoice::Kind::Joker) {
             const auto& d = getJokerDef(ch.jokerId);
-            title = std::string("[Joker] ") + d.name + editionTag(ch.edition);
+            jokerRarity = d.rarity;
+            title = std::string(d.name) + editionTag(ch.edition);
             desc = d.description;
         } else if (ch.kind == PackChoice::Kind::PlayingCard) {
             title = std::string(ch.card.rankName()) + " of " + ch.card.suitName() + editionTag(ch.card.edition);
@@ -1853,7 +1890,12 @@ void GameRenderer::drawBoosterPackView(const GameState& game, const UIAnimator& 
     }
     if (!title.empty()) {
         drawPanel(134 + shx, 192 + shy, 332, 48, {18, 22, 28, 242}, kColGold);
-        assets_.drawText(title, 300 + shx, 195 + shy, kColGold, FontSize::Small, true);
+        if (jokerRarity > 0) {
+            drawRarityBadge(jokerRarity, 140 + shx, 196 + shy, false);
+            assets_.drawText(title, 326 + shx, 195 + shy, kColGold, FontSize::Small, true);
+        } else {
+            assets_.drawText(title, 300 + shx, 195 + shy, kColGold, FontSize::Small, true);
+        }
         if (!desc.empty()) {
             assets_.drawTextWrapped(desc, 300 + shx, 211 + shy, 316, kColWhite, FontSize::Small, true, true, 2);
         }
@@ -1863,6 +1905,7 @@ void GameRenderer::drawBoosterPackView(const GameState& game, const UIAnimator& 
 void GameRenderer::drawTooltipBar(const GameState& game, FocusZone focusZone, int cursorIdx) {
     std::string title;
     std::string desc;
+    uint8_t jokerRarity = 0;
 
     if (focusZone == FocusZone::Shop && cursorIdx >= 0 && cursorIdx < static_cast<int>(game.shopOffers().size())) {
         const ShopOffer& offer = game.shopOffers()[cursorIdx];
@@ -1871,7 +1914,8 @@ void GameRenderer::drawTooltipBar(const GameState& game, FocusZone focusZone, in
             desc = "Reroll ($" + std::to_string(game.rerollCost()) + ") or proceed to Next Blind";
         } else if (offer.type == ShopOffer::Type::Joker) {
             const auto& d = getJokerDef(offer.jokerId);
-            title = std::string("[Joker] ") + d.name + editionTag(offer.edition) +
+            jokerRarity = d.rarity;
+            title = std::string(d.name) + editionTag(offer.edition) +
                     " ($" + std::to_string(offer.price) + ")";
             desc = d.description;
         } else {
@@ -1908,6 +1952,7 @@ void GameRenderer::drawTooltipBar(const GameState& game, FocusZone focusZone, in
             title = "???  (Sell +$" + std::to_string(j.sellValue()) + ")";
             desc = "Flipped & shuffled by Amber Acorn";
         } else {
+            jokerRarity = j.def().rarity;
             const bool disabled = (game.phase() == GamePhase::Playing && game.disabledJokerIndex() == cursorIdx);
             title = std::string(j.def().name) + editionTag(j.edition) +
                     (disabled ? " [DISABLED]" : "") +
@@ -1928,7 +1973,12 @@ void GameRenderer::drawTooltipBar(const GameState& game, FocusZone focusZone, in
     const int ty = inShop ? 202 : 96;
     const int th = inShop ? 40 : 54;
     drawPanel(134, ty, 332, th, {18, 22, 28, 244}, kColGold);
-    assets_.drawText(title, 300, ty + 3, kColGold, FontSize::Small, true);
+    if (jokerRarity > 0) {
+        drawRarityBadge(jokerRarity, 140, ty + 4, false);
+        assets_.drawText(title, 326, ty + 3, kColGold, FontSize::Small, true);
+    } else {
+        assets_.drawText(title, 300, ty + 3, kColGold, FontSize::Small, true);
+    }
     if (!desc.empty()) {
         assets_.drawTextWrapped(desc, 300, ty + 18, 318, kColWhite, FontSize::Small, true, true, inShop ? 2 : 3);
     }

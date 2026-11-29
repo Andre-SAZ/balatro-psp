@@ -142,6 +142,7 @@ private:
     void drawPauseMenu(const GameState& game, const LobbyUIState& lobby);
 
     void drawPanel(int x, int y, int w, int h, SDL_Color fill, SDL_Color border);
+    void drawRarityBadge(uint8_t rarity, int x, int y, bool centered = false);
     void drawButtonIcon(BtnIcon icon, int x, int y, int size = 14);
     void drawIconButton(int x, int y, int w, int h, SDL_Color fill, SDL_Color border,
                         BtnIcon icon, const std::string& label, SDL_Color textCol,
