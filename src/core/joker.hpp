@@ -69,6 +69,8 @@ struct JokerTriggerEvent {
     int multDelta = 0;
     int multNum = 1;          // Rational multiplier (e.g. 2/1 for X2, 3/2 for X1.5)
     int multDen = 1;
+    int moneyDelta = 0;       // Rough Gem (+$1), Golden Ticket (+$4), Business Card (+$2)
+    bool isGold = false;
     std::string label;
 };
 
@@ -86,9 +88,12 @@ bool handContainsFourOfAKind(HandType type);
 int countPlayedCardRetriggers(const std::vector<JokerInstance>& jokers,
                               const Card& scoredCard,
                               bool isFirstScoringCard,
-                              int handsLeftAfterPlay);
+                              int handsLeftAfterPlay,
+                              int disabledJokerIndex = -1,
+                              std::vector<int>* outRetriggerJokers = nullptr);
 
-int countHeldCardRetriggers(const std::vector<JokerInstance>& jokers);
+int countHeldCardRetriggers(const std::vector<JokerInstance>& jokers,
+                            int disabledJokerIndex = -1);
 
 // Evaluated left-to-right for each scored card
 void applyJokerCardHooks(const std::vector<JokerInstance>& jokers,
@@ -107,7 +112,8 @@ void applyJokerHeldCardHooks(const std::vector<JokerInstance>& jokers,
                              bool isLowestHeldCard,
                              int64_t& chips,
                              int64_t& mult,
-                             std::vector<JokerTriggerEvent>& outEvents);
+                             std::vector<JokerTriggerEvent>& outEvents,
+                             int disabledJokerIndex = -1);
 
 // Evaluated left-to-right after all cards are scored
 void applyJokerHandHooks(const std::vector<JokerInstance>& jokers,

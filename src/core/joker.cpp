@@ -10,9 +10,10 @@ namespace balatro {
 
 namespace {
 
-bool hasPareidolia(const std::vector<JokerInstance>& jokers) {
-    for (const auto& j : jokers) {
-        if (j.id == JokerId::J_Pareidolia) return true;
+bool hasPareidolia(const std::vector<JokerInstance>& jokers, int disabledIdx = -1) {
+    for (int i = 0; i < static_cast<int>(jokers.size()); ++i) {
+        if (i == disabledIdx || jokers[i].isPerished()) continue;
+        if (jokers[i].id == JokerId::J_Pareidolia) return true;
     }
     return false;
 }
@@ -22,28 +23,30 @@ bool isCardFace(const Card& c, bool pareidolia) {
     return pareidolia || c.isFaceCard();
 }
 
-// Resolve Blueprint/Brainstorm chain to the effective Joker index (or -1 if none/cycle)
-int resolveCopiedJokerIndex(const std::vector<JokerInstance>& jokers, int idx, int depth = 0) {
+// Resolve Blueprint/Brainstorm chain to the effective Joker index (or -1 if none/cycle/disabled/perished)
+int resolveCopiedJokerIndex(const std::vector<JokerInstance>& jokers, int idx, int disabledIdx = -1, int depth = 0) {
     if (depth > 4 || idx < 0 || idx >= static_cast<int>(jokers.size())) return -1;
+    if (idx == disabledIdx || jokers[idx].isPerished()) return -1;
     const JokerId id = jokers[idx].id;
     if (id == JokerId::J_Blueprint) {
         if (idx + 1 < static_cast<int>(jokers.size())) {
-            return resolveCopiedJokerIndex(jokers, idx + 1, depth + 1);
+            return resolveCopiedJokerIndex(jokers, idx + 1, disabledIdx, depth + 1);
         }
         return -1;
     }
     if (id == JokerId::J_Brainstorm) {
         if (!jokers.empty() && idx != 0) {
-            return resolveCopiedJokerIndex(jokers, 0, depth + 1);
+            return resolveCopiedJokerIndex(jokers, 0, disabledIdx, depth + 1);
         }
         return -1;
     }
     return idx;
 }
 
-bool hasSmeared(const std::vector<JokerInstance>& jokers) {
-    for (const auto& j : jokers) {
-        if (j.id == JokerId::J_Smeared) return true;
+bool hasSmeared(const std::vector<JokerInstance>& jokers, int disabledIdx = -1) {
+    for (int i = 0; i < static_cast<int>(jokers.size()); ++i) {
+        if (i == disabledIdx || jokers[i].isPerished()) continue;
+        if (jokers[i].id == JokerId::J_Smeared) return true;
     }
     return false;
 }
@@ -115,11 +118,12 @@ void evalSingleHandJoker(int sourceIdx, int emitterIdx, const std::vector<JokerI
                          int64_t& chips, int64_t& mult,
                          std::vector<JokerTriggerEvent>& outEvents,
                          const JokerScoringContext* ctx, int depth = 0) {
-    if (depth > 2) return;
+    if (depth > 4) return;
     if (sourceIdx < 0 || sourceIdx >= static_cast<int>(jokers.size())) return;
+    const int disabledIdx = ctx ? ctx->disabledJokerIndex : -1;
 
     const JokerInstance& j = jokers[sourceIdx];
-    if (j.isPerished()) return;
+    if (sourceIdx == disabledIdx || j.isPerished()) return;
     const JokerId id = j.id;
 
     // Blueprint copies Joker to its right; Brainstorm copies leftmost Joker (including live state!)
@@ -328,7 +332,7 @@ void evalSingleHandJoker(int sourceIdx, int emitterIdx, const std::vector<JokerI
         }
         case JokerId::J_FlowerPot: {
             if (ctx && ctx->playedCards) {
-                const bool smeared = hasSmeared(jokers);
+                const bool smeared = hasSmeared(jokers, disabledIdx);
                 bool hasH = false, hasD = false, hasC = false, hasS = false;
                 int wilds = 0;
                 for (int idx : eval.scoringIndices) {
@@ -358,25 +362,25 @@ void evalSingleHandJoker(int sourceIdx, int emitterIdx, const std::vector<JokerI
         }
         case JokerId::J_SeeingDouble: {
             if (ctx && ctx->playedCards) {
-                const bool smeared = hasSmeared(jokers);
-                int clubCount = 0;
-                int otherCount = 0;
+                const bool smeared = hasSmeared(jokers, disabledIdx);
+                int totalValid = 0;
+                int clubCapable = 0;
+                int otherCapable = 0;
                 int wildCount = 0;
                 for (int idx : eval.scoringIndices) {
                     if (idx < 0 || idx >= static_cast<int>(ctx->playedCards->size())) continue;
                     const Card& c = (*ctx->playedCards)[idx];
                     if (c.debuffed || c.enhancement == Enhancement::Stone) continue;
                     if (c.enhancement == Enhancement::Wild) { ++wildCount; continue; }
-                    if (cardMatchesSuit(c, Suit::Clubs, smeared)) {
-                        ++clubCount;
-                        if (smeared) ++otherCount; // Spades/Clubs count as both Club and Spade under Smeared
-                    } else {
-                        ++otherCount;
-                    }
+                    ++totalValid;
+                    const bool canBeClub = cardMatchesSuit(c, Suit::Clubs, smeared);
+                    const bool canBeOther = smeared ? true : (c.suit != Suit::Clubs);
+                    if (canBeClub) ++clubCapable;
+                    if (canBeOther) ++otherCapable;
                 }
-                const bool ok = (clubCount >= 1 && otherCount >= 1 && (clubCount + otherCount >= 2)) ||
-                                (wildCount >= 1 && (clubCount + otherCount >= 1)) ||
-                                (wildCount >= 2);
+                const bool ok = (totalValid + wildCount >= 2) &&
+                                (clubCapable + wildCount >= 1) &&
+                                (otherCapable + wildCount >= 1);
                 if (ok) { mNum = 2; mDen = 1; }
             }
             break;
@@ -390,9 +394,11 @@ void evalSingleHandJoker(int sourceIdx, int emitterIdx, const std::vector<JokerI
             break;
         }
         case JokerId::J_Baseball: {
-            for (const auto& jj : jokers) {
+            for (int uIdx = 0; uIdx < static_cast<int>(jokers.size()); ++uIdx) {
+                if (uIdx == disabledIdx) continue;
+                const auto& jj = jokers[uIdx];
                 if (!jj.isPerished() && jj.def().rarity == 2) {
-                    pushEvent(outEvents, emitterIdx, -1, 0, 0, 3, 2, chips, mult);
+                    pushEvent(outEvents, uIdx, -1, 0, 0, 3, 2, chips, mult);
                 }
             }
             return;
@@ -514,44 +520,51 @@ bool handContainsFourOfAKind(HandType type) {
 int countPlayedCardRetriggers(const std::vector<JokerInstance>& jokers,
                               const Card& scoredCard,
                               bool isFirstScoringCard,
-                              int handsLeftAfterPlay) {
-    const bool pareidolia = hasPareidolia(jokers);
+                              int handsLeftAfterPlay,
+                              int disabledJokerIndex,
+                              std::vector<int>* outRetriggerJokers) {
+    const bool pareidolia = hasPareidolia(jokers, disabledJokerIndex);
     int retriggers = 0;
     for (int i = 0; i < static_cast<int>(jokers.size()); ++i) {
-        const int targetIdx = resolveCopiedJokerIndex(jokers, i);
+        const int targetIdx = resolveCopiedJokerIndex(jokers, i, disabledJokerIndex);
         if (targetIdx < 0) continue;
         const JokerInstance& target = jokers[targetIdx];
+        int add = 0;
         switch (target.id) {
             case JokerId::J_HangingChad:
-                if (isFirstScoringCard) retriggers += 2;
+                if (isFirstScoringCard) add = 2;
                 break;
             case JokerId::J_SockAndBuskin:
-                if (isCardFace(scoredCard, pareidolia)) retriggers += 1;
+                if (isCardFace(scoredCard, pareidolia)) add = 1;
                 break;
             case JokerId::J_Hack:
                 if (scoredCard.enhancement != Enhancement::Stone &&
                     (scoredCard.rank == Rank::Two || scoredCard.rank == Rank::Three ||
                      scoredCard.rank == Rank::Four || scoredCard.rank == Rank::Five)) {
-                    retriggers += 1;
+                    add = 1;
                 }
                 break;
             case JokerId::J_Dusk:
-                if (handsLeftAfterPlay == 0) retriggers += 1;
+                if (handsLeftAfterPlay == 0) add = 1;
                 break;
             case JokerId::J_Selzer:
-                if (target.counter > 0) retriggers += 1;
+                if (target.counter > 0) add = 1;
                 break;
             default:
                 break;
+        }
+        retriggers += add;
+        if (outRetriggerJokers) {
+            for (int r = 0; r < add; ++r) outRetriggerJokers->push_back(i);
         }
     }
     return retriggers;
 }
 
-int countHeldCardRetriggers(const std::vector<JokerInstance>& jokers) {
+int countHeldCardRetriggers(const std::vector<JokerInstance>& jokers, int disabledJokerIndex) {
     int retriggers = 0;
     for (int i = 0; i < static_cast<int>(jokers.size()); ++i) {
-        const int targetIdx = resolveCopiedJokerIndex(jokers, i);
+        const int targetIdx = resolveCopiedJokerIndex(jokers, i, disabledJokerIndex);
         if (targetIdx >= 0 && jokers[targetIdx].id == JokerId::J_Mime) {
             retriggers += 1;
         }
@@ -567,18 +580,19 @@ void applyJokerCardHooks(const std::vector<JokerInstance>& jokers,
                          std::vector<JokerTriggerEvent>& outEvents,
                          bool isFirstFaceCard,
                          const JokerScoringContext* ctx) {
-    const bool pareidolia = hasPareidolia(jokers);
-    const bool smeared = hasSmeared(jokers);
+    const int disabledIdx = ctx ? ctx->disabledJokerIndex : -1;
+    const bool pareidolia = hasPareidolia(jokers, disabledIdx);
+    const bool smeared = hasSmeared(jokers, disabledIdx);
     for (int i = 0; i < static_cast<int>(jokers.size()); ++i) {
-        const int targetIdx = resolveCopiedJokerIndex(jokers, i);
+        const int targetIdx = resolveCopiedJokerIndex(jokers, i, disabledIdx);
         if (targetIdx < 0) continue;
         const JokerInstance& target = jokers[targetIdx];
-        if (jokers[i].isPerished() || target.isPerished()) continue;
         const JokerId id = target.id;
         int dChips = 0;
         int dMult = 0;
         int mNum = 1;
         int mDen = 1;
+        int dMoney = 0;
 
         switch (id) {
             case JokerId::GreedyJoker:
@@ -612,11 +626,13 @@ void applyJokerCardHooks(const std::vector<JokerInstance>& jokers,
             case JokerId::J_RoughGem:
                 if (cardMatchesSuit(scoredCard, Suit::Diamonds, smeared) && ctx && ctx->outMoneyEarned) {
                     *ctx->outMoneyEarned += 1;
+                    dMoney = 1;
                 }
                 break;
             case JokerId::J_Ticket:
                 if (scoredCard.enhancement == Enhancement::Gold && ctx && ctx->outMoneyEarned) {
                     *ctx->outMoneyEarned += 4;
+                    dMoney = 4;
                 }
                 break;
             case JokerId::J_Business:
@@ -624,6 +640,7 @@ void applyJokerCardHooks(const std::vector<JokerInstance>& jokers,
                     std::uniform_int_distribution<int> coin(1, 2);
                     if (coin(*ctx->rng) <= ctx->probMult) {
                         *ctx->outMoneyEarned += 2;
+                        dMoney = 2;
                     }
                 }
                 break;
@@ -701,7 +718,23 @@ void applyJokerCardHooks(const std::vector<JokerInstance>& jokers,
                 break;
         }
 
-        pushEvent(outEvents, i, scoredCardIdx, dChips, dMult, mNum, mDen, chips, mult);
+        if (dMoney > 0) {
+            JokerTriggerEvent mev{};
+            mev.jokerIndex = i;
+            mev.cardIndex = scoredCardIdx;
+            mev.moneyDelta = dMoney;
+            mev.isGold = true;
+            mev.label = "+$" + std::to_string(dMoney);
+            outEvents.push_back(std::move(mev));
+        }
+
+        // Emit separate blue (+Chips) and red (+Mult) popups for dual-stat Jokers (Walkie Talkie, Scholar)
+        if (dChips != 0 && dMult != 0 && mNum == mDen) {
+            pushEvent(outEvents, i, scoredCardIdx, dChips, 0, 1, 1, chips, mult);
+            pushEvent(outEvents, i, scoredCardIdx, 0, dMult, 1, 1, chips, mult);
+        } else {
+            pushEvent(outEvents, i, scoredCardIdx, dChips, dMult, mNum, mDen, chips, mult);
+        }
     }
 }
 
@@ -711,11 +744,12 @@ void applyJokerHeldCardHooks(const std::vector<JokerInstance>& jokers,
                              bool isLowestHeldCard,
                              int64_t& chips,
                              int64_t& mult,
-                             std::vector<JokerTriggerEvent>& outEvents) {
+                             std::vector<JokerTriggerEvent>& outEvents,
+                             int disabledJokerIndex) {
     if (heldCard.debuffed) return;
 
     for (int i = 0; i < static_cast<int>(jokers.size()); ++i) {
-        const int targetIdx = resolveCopiedJokerIndex(jokers, i);
+        const int targetIdx = resolveCopiedJokerIndex(jokers, i, disabledJokerIndex);
         if (targetIdx < 0) continue;
         const JokerId id = jokers[targetIdx].id;
         int dChips = 0;
@@ -758,7 +792,7 @@ void applyJokerHandHooks(const std::vector<JokerInstance>& jokers,
                          const JokerScoringContext* ctx) {
     const int disabledIdx = ctx ? ctx->disabledJokerIndex : -1;
     for (int i = 0; i < static_cast<int>(jokers.size()); ++i) {
-        if (i == disabledIdx) continue;
+        if (i == disabledIdx || jokers[i].isPerished()) continue;
         const Edition ed = jokers[i].edition;
         // Foil & Holographic editions trigger before/alongside the Joker's own effect
         if (ed == Edition::Foil) {

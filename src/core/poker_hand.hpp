@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace balatro {
@@ -46,6 +47,35 @@ struct HandEvaluation {
     std::vector<int> scoringIndices;
 };
 
+struct HeldTriggerEvent {
+    int cardId = 0;
+    int jokerIndex = -1; // -1 for Steel card itself, >= 0 for Baron / Shoot the Moon / Raised Fist
+    int multDelta = 0;
+    int multNum = 1;
+    int multDen = 1;
+    std::string label;
+};
+
+struct CardTriggerPopup {
+    int cardIndex = 0;
+    std::string text;
+    bool isMult = false;
+    bool isGold = false;
+};
+
+struct CardScoreStep {
+    int cardIndex = 0;
+    int triggerIndex = 0;       // 0 = primary, >= 1 = retrigger ("Again!")
+    int retriggerJokerIdx = -1; // >= 0 if caused by a retrigger Joker, -1 if Red Seal
+    bool debuffed = false;
+    int chipsDelta = 0;
+    int multDelta = 0;
+    int multNum = 1;
+    int multDen = 1;
+    std::vector<CardTriggerPopup> popups;
+    std::vector<JokerTriggerEvent> jokerEvents;
+};
+
 struct ScoreBreakdown {
     HandEvaluation eval;
     int handLevel = 1;
@@ -55,6 +85,9 @@ struct ScoreBreakdown {
     int64_t finalMult = 0;
     int64_t totalScore = 0;
     std::vector<JokerTriggerEvent> jokerEvents;
+    std::vector<HeldTriggerEvent> heldEvents;
+    std::vector<CardTriggerPopup> cardPopups;
+    std::vector<CardScoreStep> cardSteps;
 };
 
 using HandLevelTable = std::array<HandLevel, static_cast<size_t>(HandType::Count)>;
@@ -68,7 +101,7 @@ struct HandEvalRules {
 
 HandLevelTable createDefaultHandLevels();
 const char* handTypeName(HandType type);
-HandEvalRules extractHandEvalRules(const std::vector<JokerInstance>& jokers);
+HandEvalRules extractHandEvalRules(const std::vector<JokerInstance>& jokers, int disabledJokerIndex = -1);
 HandEvaluation evaluateHand(const std::vector<Card>& playedCards,
                             const HandEvalRules& rules = HandEvalRules{});
 

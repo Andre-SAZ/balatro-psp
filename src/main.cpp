@@ -910,6 +910,7 @@ int main(int argc, char* argv[]) {
                                 lobby.traySelected = false;
                                 lobby.trayMoved = false;
                                 if (game.useConsumable(cursorIdx)) {
+                                    lobby.profile.markConsumableDiscovered(usedId);
                                     audio.play(Sfx::Tarot);
                                     animator.startConsumableUse(usedId, game.lastMessage());
                                     syncProfileAndSaveRun(true);
@@ -1092,6 +1093,7 @@ int main(int argc, char* argv[]) {
                         if (game.pickPackChoice(cursorIdx)) {
                             audio.play(Sfx::Tarot);
                             if (preview.kind == PackChoice::Kind::Consumable) {
+                                lobby.profile.markConsumableDiscovered(preview.consumableId);
                                 animator.startConsumableUse(preview.consumableId, game.lastMessage());
                             } else {
                                 animator.spawnBurst(300.0f, 134.0f, 14, 255, 214, 72);
@@ -1223,6 +1225,14 @@ int main(int argc, char* argv[]) {
                     game.setPhase(GamePhase::MainMenu);
                     lobby.menuCursor = 0;
                 }
+            }
+        }
+
+        animator.setJokerTrayLayout(static_cast<int>(game.jokers().size()), game.maxJokerSlots());
+        {
+            const auto notices = game.consumeJokerNotices();
+            for (const auto& n : notices) {
+                animator.triggerJokerNotice(n.jokerIndex, n.text, n.isMult, n.isGold, &audio);
             }
         }
 

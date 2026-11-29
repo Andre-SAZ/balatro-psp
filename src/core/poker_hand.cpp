@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace balatro {
 
@@ -64,9 +65,11 @@ void appendStoneIndices(const std::vector<Card>& cards, std::vector<int>& out) {
 
 } // namespace
 
-HandEvalRules extractHandEvalRules(const std::vector<JokerInstance>& jokers) {
+HandEvalRules extractHandEvalRules(const std::vector<JokerInstance>& jokers, int disabledJokerIndex) {
     HandEvalRules rules{};
-    for (const auto& j : jokers) {
+    for (int i = 0; i < static_cast<int>(jokers.size()); ++i) {
+        if (i == disabledJokerIndex || jokers[i].isPerished()) continue;
+        const auto& j = jokers[i];
         if (j.id == JokerId::J_FourFingers) rules.fourFingers = true;
         else if (j.id == JokerId::J_Shortcut) rules.shortcut = true;
         else if (j.id == JokerId::J_Smeared) rules.smeared = true;
@@ -277,7 +280,8 @@ ScoreBreakdown calculateHandScore(const std::vector<Card>& playedCards,
                                   int discardsLeft,
                                   const JokerScoringContext* jokerCtx) {
     ScoreBreakdown sb{};
-    const HandEvalRules rules = extractHandEvalRules(jokers);
+    const int disabledIdx = jokerCtx ? jokerCtx->disabledJokerIndex : -1;
+    const HandEvalRules rules = extractHandEvalRules(jokers, disabledIdx);
     sb.eval = evaluateHand(playedCards, rules);
     if (sb.eval.type == HandType::None) {
         return sb;
@@ -299,8 +303,9 @@ ScoreBreakdown calculateHandScore(const std::vector<Card>& playedCards,
 
     // 1. Score each card left-to-right + retriggers + per-card Joker hooks
     bool hasPareidolia = false;
-    for (const auto& j : jokers) {
-        if (j.id == JokerId::J_Pareidolia) {
+    for (int i = 0; i < static_cast<int>(jokers.size()); ++i) {
+        if (i == disabledIdx || jokers[i].isPerished()) continue;
+        if (jokers[i].id == JokerId::J_Pareidolia) {
             hasPareidolia = true;
             break;
         }
@@ -316,37 +321,82 @@ ScoreBreakdown calculateHandScore(const std::vector<Card>& playedCards,
         }
     }
 
+    double multF = static_cast<double>(mult);
+    auto syncMultFromEvents = [&](size_t startIdx) {
+        for (size_t k = startIdx; k < sb.jokerEvents.size(); ++k) {
+            const auto& ev = sb.jokerEvents[k];
+            if (ev.multDelta != 0) {
+                multF += static_cast<double>(ev.multDelta);
+            }
+            if (ev.multNum != ev.multDen && ev.multDen > 0) {
+                multF = std::max(1.0, multF * static_cast<double>(ev.multNum) / static_cast<double>(ev.multDen));
+            }
+        }
+        mult = std::max<int64_t>(1, static_cast<int64_t>(std::llround(multF)));
+    };
+
     for (size_t pos = 0; pos < sb.eval.scoringIndices.size(); ++pos) {
         const int idx = sb.eval.scoringIndices[pos];
         const Card& c = playedCards[idx];
         if (c.debuffed) {
+            CardScoreStep dStep{};
+            dStep.cardIndex = idx;
+            dStep.debuffed = true;
+            sb.cardSteps.push_back(std::move(dStep));
             continue;
         }
         const bool isFirstScoring = (pos == 0);
         const bool isFirstFace = (idx == firstFaceIdx);
-        const int triggers = 1 +
-            (jokers.empty() ? 0 : countPlayedCardRetriggers(jokers, c, isFirstScoring, handsLeftAfterPlay)) +
-            (c.seal == Seal::Red ? 1 : 0);
+        std::vector<int> retriggerSources;
+        if (c.seal == Seal::Red) {
+            retriggerSources.push_back(-1); // Red Seal
+        }
+        if (!jokers.empty()) {
+            countPlayedCardRetriggers(jokers, c, isFirstScoring, handsLeftAfterPlay, disabledIdx, &retriggerSources);
+        }
+        const int triggers = 1 + static_cast<int>(retriggerSources.size());
 
         for (int t = 0; t < triggers; ++t) {
-            chips += c.baseChips() + c.bonusChips;
+            CardScoreStep step{};
+            step.cardIndex = idx;
+            step.triggerIndex = t;
+            step.retriggerJokerIdx = (t > 0) ? retriggerSources[t - 1] : -1;
 
+            int stepChips = c.baseChips() + c.bonusChips;
             if (c.enhancement == Enhancement::Bonus) {
-                chips += 30;
-            } else if (c.enhancement == Enhancement::Mult) {
-                mult += 4;
+                stepChips += 30;
+            }
+            if (c.edition == Edition::Foil) {
+                stepChips += 50;
+            }
+            chips += stepChips;
+            step.chipsDelta = stepChips;
+
+            if (c.enhancement == Enhancement::Mult) {
+                multF += 4.0;
+                step.multDelta += 4;
+                step.popups.push_back(CardTriggerPopup{idx, "+4", true, false});
             } else if (c.enhancement == Enhancement::Glass) {
-                mult *= 2;
+                multF *= 2.0;
+                step.multNum *= 2;
+                step.popups.push_back(CardTriggerPopup{idx, "X2", true, false});
             } else if (c.enhancement == Enhancement::Lucky && jokerCtx && jokerCtx->rng) {
                 bool luckyHit = false;
                 std::uniform_int_distribution<int> multRoll(1, 5);
                 if (multRoll(*jokerCtx->rng) <= jokerCtx->probMult) {
-                    mult += 20;
+                    multF += 20.0;
+                    step.multDelta += 20;
+                    CardTriggerPopup lp{idx, "+20", true, false};
+                    sb.cardPopups.push_back(lp);
+                    step.popups.push_back(lp);
                     luckyHit = true;
                 }
                 std::uniform_int_distribution<int> moneyRoll(1, 15);
                 if (moneyRoll(*jokerCtx->rng) <= jokerCtx->probMult) {
                     if (jokerCtx->outMoneyEarned) *jokerCtx->outMoneyEarned += 20;
+                    CardTriggerPopup gp{idx, "+$20", false, true};
+                    sb.cardPopups.push_back(gp);
+                    step.popups.push_back(gp);
                     luckyHit = true;
                 }
                 if (luckyHit && jokerCtx->outLuckyTriggers) {
@@ -356,19 +406,36 @@ ScoreBreakdown calculateHandScore(const std::vector<Card>& playedCards,
 
             if (c.seal == Seal::Gold && jokerCtx && jokerCtx->outMoneyEarned) {
                 *jokerCtx->outMoneyEarned += 3;
+                CardTriggerPopup gp{idx, "+$3", false, true};
+                sb.cardPopups.push_back(gp);
+                step.popups.push_back(gp);
             }
 
-            if (c.edition == Edition::Foil) {
-                chips += 50;
-            } else if (c.edition == Edition::Holographic) {
-                mult += 10;
+            if (c.edition == Edition::Holographic) {
+                multF += 10.0;
+                step.multDelta += 10;
+                CardTriggerPopup hp{idx, "+10", true, false};
+                sb.cardPopups.push_back(hp);
+                step.popups.push_back(hp);
             } else if (c.edition == Edition::Polychrome) {
-                mult = (mult * 3) / 2;
+                multF *= 1.5;
+                step.multNum *= 3;
+                step.multDen *= 2;
+                CardTriggerPopup pp{idx, "X1.5", true, false};
+                sb.cardPopups.push_back(pp);
+                step.popups.push_back(pp);
             }
 
+            mult = std::max<int64_t>(1, static_cast<int64_t>(std::llround(multF)));
             if (!jokers.empty()) {
+                const size_t evStart = sb.jokerEvents.size();
                 applyJokerCardHooks(jokers, c, idx, chips, mult, sb.jokerEvents, isFirstFace, jokerCtx);
+                syncMultFromEvents(evStart);
+                for (size_t k = evStart; k < sb.jokerEvents.size(); ++k) {
+                    step.jokerEvents.push_back(sb.jokerEvents[k]);
+                }
             }
+            sb.cardSteps.push_back(std::move(step));
         }
     }
 
@@ -387,17 +454,32 @@ ScoreBreakdown calculateHandScore(const std::vector<Card>& playedCards,
             }
         }
 
-        const int baseHeldTriggers = 1 + (jokers.empty() ? 0 : countHeldCardRetriggers(jokers));
+        const int baseHeldTriggers = 1 + (jokers.empty() ? 0 : countHeldCardRetriggers(jokers, disabledIdx));
         for (int i = 0; i < static_cast<int>(held.size()); ++i) {
             const Card& hc = held[i];
             if (hc.debuffed) continue;
             const int heldTriggers = baseHeldTriggers + (hc.seal == Seal::Red ? 1 : 0);
             for (int t = 0; t < heldTriggers; ++t) {
                 if (hc.enhancement == Enhancement::Steel) {
-                    mult = std::max<int64_t>(1, (mult * 3) / 2);
+                    multF *= 1.5;
+                    mult = std::max<int64_t>(1, static_cast<int64_t>(std::llround(multF)));
+                    sb.heldEvents.push_back(HeldTriggerEvent{hc.id, -1, 0, 3, 2, "X1.5"});
                 }
                 if (!jokers.empty()) {
-                    applyJokerHeldCardHooks(jokers, hc, i, (i == lowestIdx), chips, mult, sb.jokerEvents);
+                    std::vector<JokerTriggerEvent> hEvs;
+                    applyJokerHeldCardHooks(jokers, hc, i, (i == lowestIdx), chips, mult, hEvs, disabledIdx);
+                    for (const auto& ev : hEvs) {
+                        if (ev.multDelta != 0) {
+                            multF += static_cast<double>(ev.multDelta);
+                        }
+                        if (ev.multNum != ev.multDen && ev.multDen > 0) {
+                            multF = std::max(1.0, multF * static_cast<double>(ev.multNum) / static_cast<double>(ev.multDen));
+                        }
+                        sb.heldEvents.push_back(HeldTriggerEvent{
+                            hc.id, ev.jokerIndex, ev.multDelta, ev.multNum, ev.multDen, ev.label
+                        });
+                    }
+                    mult = std::max<int64_t>(1, static_cast<int64_t>(std::llround(multF)));
                 }
             }
         }
@@ -405,20 +487,22 @@ ScoreBreakdown calculateHandScore(const std::vector<Card>& playedCards,
 
     // 3. End-of-hand Joker hooks & Joker Editions in strict left-to-right order
     if (!jokers.empty()) {
+        const size_t evStart = sb.jokerEvents.size();
         applyJokerHandHooks(jokers, sb.eval, static_cast<int>(playedCards.size()),
                             handsLeftAfterPlay, discardsLeft, chips, mult, sb.jokerEvents, jokerCtx);
+        syncMultFromEvents(evStart);
     }
 
     // Plasma Deck: balance Chips and Mult to their average before multiplying
     if (jokerCtx && jokerCtx->balanceChipsMult) {
-        const int64_t avg = (chips + mult) / 2;
-        chips = avg;
-        mult = avg;
+        const double avg = (static_cast<double>(chips) + multF) * 0.5;
+        chips = static_cast<int64_t>(std::llround(avg));
+        multF = avg;
     }
 
     sb.finalChips = chips;
-    sb.finalMult = mult;
-    sb.totalScore = chips * mult;
+    sb.finalMult = std::max<int64_t>(1, static_cast<int64_t>(std::llround(multF)));
+    sb.totalScore = static_cast<int64_t>(std::llround(static_cast<double>(chips) * multF));
     return sb;
 }
 

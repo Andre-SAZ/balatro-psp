@@ -507,15 +507,19 @@ void GameState::startBlind(int ante, BlindType type, BossEffect forcedBoss) {
 
     // Ceremonial Dagger: destroy non-Eternal Joker to the right and add 2x its sell value to Mult
     for (size_t i = 0; i < jokers_.size(); ++i) {
+        if (jokers_[i].isPerished()) continue;
         if (jokers_[i].id == JokerId::J_Ceremonial && i + 1 < jokers_.size() && !jokers_[i + 1].eternal) {
-            jokers_[i].bonusMult += jokers_[i + 1].sellValue() * 2;
+            const int gain = jokers_[i + 1].sellValue() * 2;
+            jokers_[i].bonusMult += gain;
             jokers_.erase(jokers_.begin() + static_cast<std::ptrdiff_t>(i + 1));
+            emitJokerNotice(static_cast<int>(i), "+" + std::to_string(gain) + "M", true, false);
         }
     }
 
     // Madness: on Small or Big Blind, gain X0.5 Mult and destroy a random other non-Eternal Joker
     if (blindType_ == BlindType::Small || blindType_ == BlindType::Big) {
         for (size_t i = 0; i < jokers_.size(); ++i) {
+            if (jokers_[i].isPerished()) continue;
             if (jokers_[i].id == JokerId::J_Madness) {
                 jokers_[i].xMultHundredths += 50;
                 if (jokers_.size() > 1) {
@@ -531,12 +535,13 @@ void GameState::startBlind(int ante, BlindType type, BossEffect forcedBoss) {
                         if (victim < i) --i;
                     }
                 }
+                emitJokerNotice(static_cast<int>(i), "+X0.5", true, false);
             }
         }
     }
 
-    // Marble Joker: add one Stone card to deck when Blind is selected
-    const int marbleCount = countOwnedJokers(JokerId::J_Marble);
+    // Marble Joker: add one Stone card to deck when Blind is selected (Blueprint/Brainstorm compatible)
+    const int marbleCount = countEffectiveJokers(JokerId::J_Marble);
     if (marbleCount > 0) {
         std::uniform_int_distribution<int> suitDist(0, 3);
         std::uniform_int_distribution<int> rankDist(0, 12);
@@ -547,39 +552,73 @@ void GameState::startBlind(int ante, BlindType type, BossEffect forcedBoss) {
             stone.enhancement = Enhancement::Stone;
             addCardToDeck(stone, false);
         }
+        for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+            const int tgt = resolveEffectiveJokerIndex(i);
+            if (tgt >= 0 && jokers_[tgt].id == JokerId::J_Marble) {
+                emitJokerNotice(i, "+Stone", false, false);
+            }
+        }
     }
 
-    // Cartomancer: create a Tarot card when Blind is selected (must have room)
-    const int cartomancerCount = countOwnedJokers(JokerId::J_Cartomancer);
+    // Cartomancer: create a Tarot card when Blind is selected (must have room, Blueprint/Brainstorm compatible)
+    const int cartomancerCount = countEffectiveJokers(JokerId::J_Cartomancer);
+    int cartoCreated = 0;
     for (int c = 0; c < cartomancerCount && static_cast<int>(consumables_.size()) < maxConsumableSlots(); ++c) {
         consumables_.push_back(rollRandomTarot());
+        ++cartoCreated;
+    }
+    if (cartoCreated > 0) {
+        for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+            const int tgt = resolveEffectiveJokerIndex(i);
+            if (tgt >= 0 && jokers_[tgt].id == JokerId::J_Cartomancer) {
+                emitJokerNotice(i, "+Tarot", false, true);
+            }
+        }
     }
 
-    // Riff-Raff: create up to 2 Common Jokers when Blind is selected (must have room)
-    const int riffRaffCount = countOwnedJokers(JokerId::J_RiffRaff);
+    // Riff-Raff: create up to 2 Common Jokers when Blind is selected (must have room, Blueprint/Brainstorm compatible)
+    const int riffRaffCount = countEffectiveJokers(JokerId::J_RiffRaff);
     if (riffRaffCount > 0) {
         std::vector<JokerId> commons;
         for (int i = 0; i < totalJokerCount(); ++i) {
             JokerId jid = static_cast<JokerId>(i);
             if (getJokerDef(jid).rarity != 1) continue;
             if (jid == JokerId::J_Cavendish && !grosMichelExtinct_) continue;
-            if (ownsJoker(JokerId::J_RingMaster) || !ownsJoker(jid)) commons.push_back(jid);
+            if (ownsJoker(JokerId::J_RingMaster) || !ownsJokerAny(jid)) commons.push_back(jid);
         }
         std::shuffle(commons.begin(), commons.end(), rng_);
         size_t ci = 0;
+        int created = 0;
         for (int r = 0; r < riffRaffCount * 2 && static_cast<int>(jokers_.size()) < maxJokerSlots() && ci < commons.size(); ++r) {
             jokers_.push_back(JokerInstance{commons[ci++]});
+            ++created;
+        }
+        if (created > 0) {
+            for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+                const int tgt = resolveEffectiveJokerIndex(i);
+                if (tgt >= 0 && jokers_[tgt].id == JokerId::J_RiffRaff) {
+                    emitJokerNotice(i, "+Joker", false, true);
+                }
+            }
         }
     }
 
     int bonusHands = 0;
     int bonusDiscards = 0;
     bool zeroDiscards = false;
-    for (const auto& j : jokers_) {
-        if (j.id == JokerId::J_Troubadour) bonusHands -= 1;
-        else if (j.id == JokerId::J_Drunkard) bonusDiscards += 1;
-        else if (j.id == JokerId::J_MerryAndy) bonusDiscards += 3;
-        else if (j.id == JokerId::J_Burglar) { bonusHands += 3; zeroDiscards = true; }
+    for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+        if (jokers_[i].isPerished()) continue;
+        const int tgt = resolveEffectiveJokerIndex(i);
+        if (tgt < 0) continue;
+        const JokerId effId = jokers_[tgt].id;
+        if (jokers_[i].id == JokerId::J_Troubadour) bonusHands -= 1;
+        else if (jokers_[i].id == JokerId::J_Drunkard) bonusDiscards += 1;
+        else if (jokers_[i].id == JokerId::J_MerryAndy) bonusDiscards += 3;
+        else if (effId == JokerId::J_Burglar) {
+            bonusHands += 3;
+            zeroDiscards = true;
+            emitJokerNotice(i, "+3 Hands", false, false);
+        }
     }
 
     handsLeft_ = std::max(1, maxHands_ + bonusHands);
@@ -622,8 +661,8 @@ void GameState::startBlind(int ante, BlindType type, BossEffect forcedBoss) {
     discardPile_.clear();
     drawUpToHandSize();
 
-    // Certificate: when round begins, add a random playing card with a random Seal to deck and hand
-    const int certCount = countOwnedJokers(JokerId::J_Certificate);
+    // Certificate: when round begins, add a random playing card with a random Seal to deck and hand (Blueprint/Brainstorm compatible)
+    const int certCount = countEffectiveJokers(JokerId::J_Certificate);
     if (certCount > 0) {
         std::uniform_int_distribution<int> suitDist(0, 3);
         std::uniform_int_distribution<int> rankDist(0, 12);
@@ -639,6 +678,12 @@ void GameState::startBlind(int ante, BlindType type, BossEffect forcedBoss) {
             inHand.debuffed = isCardDebuffedByBlind(inHand, blindInfo_, pareidolia, smeared);
             hand_.push_back(inHand);
         }
+        for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+            const int tgt = resolveEffectiveJokerIndex(i);
+            if (tgt >= 0 && jokers_[tgt].id == JokerId::J_Certificate) {
+                emitJokerNotice(i, "+Card", false, false);
+            }
+        }
     }
 
     sortHand(sortMode_);
@@ -647,12 +692,18 @@ void GameState::startBlind(int ante, BlindType type, BossEffect forcedBoss) {
 
 void GameState::triggerPerkeoOnLeaveShop() {
     if (phase_ != GamePhase::Shop || consumables_.empty()) return;
-    const int perkeos = countOwnedJokers(JokerId::J_Perkeo);
+    const int perkeos = countEffectiveJokers(JokerId::J_Perkeo);
     if (perkeos <= 0) return;
     std::uniform_int_distribution<size_t> dist(0, consumables_.size() - 1);
     for (int p = 0; p < perkeos; ++p) {
         const ConsumableId chosen = consumables_[dist(rng_)];
         consumables_.push_back(chosen);
+    }
+    for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+        const int tgt = resolveEffectiveJokerIndex(i);
+        if (tgt >= 0 && jokers_[tgt].id == JokerId::J_Perkeo) {
+            emitJokerNotice(i, "Copy!", false, true);
+        }
     }
 }
 
@@ -807,7 +858,39 @@ bool GameState::skipCurrentBlind() {
     return true;
 }
 
+bool GameState::isJokerActiveAt(int idx) const {
+    if (idx < 0 || idx >= static_cast<int>(jokers_.size())) return false;
+    if (jokers_[idx].isPerished()) return false;
+    if (phase_ == GamePhase::Playing && idx == disabledJokerIndex_) return false;
+    return true;
+}
+
+int GameState::resolveEffectiveJokerIndex(int idx, int depth) const {
+    if (depth > 4 || !isJokerActiveAt(idx)) return -1;
+    const JokerId id = jokers_[idx].id;
+    if (id == JokerId::J_Blueprint) {
+        if (idx + 1 < static_cast<int>(jokers_.size())) {
+            return resolveEffectiveJokerIndex(idx + 1, depth + 1);
+        }
+        return -1;
+    }
+    if (id == JokerId::J_Brainstorm) {
+        if (!jokers_.empty() && idx != 0) {
+            return resolveEffectiveJokerIndex(0, depth + 1);
+        }
+        return -1;
+    }
+    return idx;
+}
+
 bool GameState::ownsJoker(JokerId id) const {
+    for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+        if (isJokerActiveAt(i) && jokers_[i].id == id) return true;
+    }
+    return false;
+}
+
+bool GameState::ownsJokerAny(JokerId id) const {
     for (const auto& j : jokers_) {
         if (j.id == id) return true;
     }
@@ -816,10 +899,24 @@ bool GameState::ownsJoker(JokerId id) const {
 
 int GameState::countOwnedJokers(JokerId id) const {
     int count = 0;
-    for (const auto& j : jokers_) {
-        if (j.id == id) ++count;
+    for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+        if (isJokerActiveAt(i) && jokers_[i].id == id) ++count;
     }
     return count;
+}
+
+int GameState::countEffectiveJokers(JokerId id) const {
+    int count = 0;
+    for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+        const int target = resolveEffectiveJokerIndex(i);
+        if (target >= 0 && jokers_[target].id == id) ++count;
+    }
+    return count;
+}
+
+void GameState::emitJokerNotice(int idx, const std::string& text, bool isMult, bool isGold) {
+    if (text.empty()) return;
+    pendingJokerNotices_.push_back(JokerNoticeEvent{idx, text, isMult, isGold});
 }
 
 bool GameState::isPlanetUnlocked(ConsumableId id) const {
@@ -1202,7 +1299,9 @@ void GameState::drawFixedCards(int count) {
 void GameState::drawUpToHandSize() {
     int targetSize = handSize_ + roundBonusHandSize_;
     if (blindInfo_.bossEffect == BossEffect::TheManacle) targetSize -= 1;
-    for (const auto& j : jokers_) {
+    for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+        if (jokers_[i].isPerished()) continue;
+        const auto& j = jokers_[i];
         if (j.id == JokerId::J_Juggler) targetSize += 1;
         else if (j.id == JokerId::J_Troubadour) targetSize += 2;
         else if (j.id == JokerId::J_MerryAndy) targetSize -= 1;
@@ -1297,7 +1396,7 @@ void GameState::sortHand(SortMode mode) {
 }
 
 HandEvaluation GameState::previewSelectedHand() const {
-    return evaluateHand(getSelectedCards(), extractHandEvalRules(jokers_));
+    return evaluateHand(getSelectedCards(), extractHandEvalRules(jokers_, disabledJokerIndex_));
 }
 
 JokerScoringContext GameState::buildJokerScoringContext(HandType playedType,
@@ -1355,32 +1454,78 @@ void GameState::applyPreScoringJokerScaling(const HandEvaluation& eval) {
     }
     const bool isMostPlayed = (maxPlayed > 0 && handLevels_[keyIdx].timesPlayed >= maxPlayed);
 
-    for (auto& j : jokers_) {
+    for (int idxJ = 0; idxJ < static_cast<int>(jokers_.size()); ++idxJ) {
+        if (!isJokerActiveAt(idxJ)) continue;
+        auto& j = jokers_[idxJ];
         switch (j.id) {
             case JokerId::J_GreenJoker:
                 j.bonusMult += 1;
+                emitJokerNotice(idxJ, "+1M", true, false);
                 break;
             case JokerId::J_RideTheBus:
-                if (hasScoringFace) j.bonusMult = 0;
-                else j.bonusMult += 1;
+                if (hasScoringFace) {
+                    if (j.bonusMult > 0) emitJokerNotice(idxJ, "Reset!", true, false);
+                    j.bonusMult = 0;
+                } else {
+                    j.bonusMult += 1;
+                    emitJokerNotice(idxJ, "+1M", true, false);
+                }
                 break;
             case JokerId::J_Runner:
-                if (handContainsStraight(eval.type)) j.bonusChips += 15;
+                if (handContainsStraight(eval.type)) {
+                    j.bonusChips += 15;
+                    emitJokerNotice(idxJ, "+15C", false, false);
+                }
                 break;
             case JokerId::J_Square:
-                if (lastPlayed_.size() == 4) j.bonusChips += 4;
+                if (lastPlayed_.size() == 4) {
+                    j.bonusChips += 4;
+                    emitJokerNotice(idxJ, "+4C", false, false);
+                }
                 break;
             case JokerId::J_Trousers:
-                if (handContainsTwoPair(eval.type)) j.bonusMult += 2;
+                if (handContainsTwoPair(eval.type)) {
+                    j.bonusMult += 2;
+                    emitJokerNotice(idxJ, "+2M", true, false);
+                }
                 break;
             case JokerId::J_Wee:
-                if (scoredTwos > 0) j.bonusChips += 8 * scoredTwos;
+                if (scoredTwos > 0) {
+                    j.bonusChips += 8 * scoredTwos;
+                    emitJokerNotice(idxJ, "+" + std::to_string(8 * scoredTwos) + "C", false, false);
+                }
                 break;
             case JokerId::J_Obelisk:
-                if (isMostPlayed) j.xMultHundredths = 100;
-                else j.xMultHundredths += 20;
+                if (isMostPlayed) {
+                    if (j.xMultHundredths > 100) emitJokerNotice(idxJ, "Reset!", true, false);
+                    j.xMultHundredths = 100;
+                } else {
+                    j.xMultHundredths += 20;
+                    emitJokerNotice(idxJ, "+X0.2", true, false);
+                }
                 break;
+            case JokerId::J_MidasMask: {
+                const bool pareidolia = ownsJoker(JokerId::J_Pareidolia);
+                int turned = 0;
+                for (int idx : eval.scoringIndices) {
+                    Card& c = lastPlayed_[idx];
+                    if (c.debuffed || c.enhancement == Enhancement::Stone) continue;
+                    if (pareidolia || c.isFaceCard()) {
+                        c.enhancement = Enhancement::Gold;
+                        for (Card& dc : fullDeck_) {
+                            if (dc.id == c.id) {
+                                dc.enhancement = Enhancement::Gold;
+                                break;
+                            }
+                        }
+                        ++turned;
+                    }
+                }
+                if (turned > 0) emitJokerNotice(idxJ, "Gold!", false, true);
+                break;
+            }
             case JokerId::J_Vampire: {
+                int drained = 0;
                 for (int idx : eval.scoringIndices) {
                     Card& c = lastPlayed_[idx];
                     if (c.debuffed || c.enhancement == Enhancement::None) continue;
@@ -1392,10 +1537,13 @@ void GameState::applyPreScoringJokerScaling(const HandEvaluation& eval) {
                         }
                     }
                     j.xMultHundredths += 10;
+                    ++drained;
                 }
+                if (drained > 0) emitJokerNotice(idxJ, "+X0." + std::to_string(drained), true, false);
                 break;
             }
             case JokerId::J_Hiker: {
+                int hiked = 0;
                 for (int idx : eval.scoringIndices) {
                     Card& c = lastPlayed_[idx];
                     if (c.debuffed) continue;
@@ -1406,7 +1554,9 @@ void GameState::applyPreScoringJokerScaling(const HandEvaluation& eval) {
                             break;
                         }
                     }
+                    ++hiked;
                 }
+                if (hiked > 0) emitJokerNotice(idxJ, "+5C", false, false);
                 break;
             }
             default:
@@ -1533,18 +1683,21 @@ void GameState::notifyPlanetUsed(ConsumableId planetId) {
     if (idx >= 0 && idx < 32) {
         uniquePlanetsUsedMask_ |= (1u << idx);
     }
-    for (auto& j : jokers_) {
-        if (j.id == JokerId::J_Constellation) {
-            j.xMultHundredths += 10;
+    for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+        if (jokers_[i].isPerished()) continue;
+        if (jokers_[i].id == JokerId::J_Constellation) {
+            jokers_[i].xMultHundredths += 10;
+            emitJokerNotice(i, "+X0.1", true, false);
         }
     }
 }
 
 void GameState::notifyCardSold(int excludeJokerIdx) {
     for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
-        if (i == excludeJokerIdx) continue;
+        if (i == excludeJokerIdx || jokers_[i].isPerished()) continue;
         if (jokers_[i].id == JokerId::J_Campfire) {
             jokers_[i].xMultHundredths += 25;
+            emitJokerNotice(i, "+X0.25", true, false);
         }
     }
 }
@@ -1558,7 +1711,7 @@ ScoreBreakdown GameState::previewSelectedScore() const {
         if (c.selected) selected.push_back(c);
         else held.push_back(c);
     }
-    const HandEvaluation eval = evaluateHand(selected, extractHandEvalRules(jokers_));
+    const HandEvaluation eval = evaluateHand(selected, extractHandEvalRules(jokers_, disabledJokerIndex_));
     JokerScoringContext ctx = buildJokerScoringContext(eval.type, true, &held);
     ctx.playedCards = &selected;
     return calculateHandScore(selected, handLevels_, jokers_,
@@ -1597,14 +1750,14 @@ ScoreBreakdown GameState::playSelectedHand() {
     hand_ = std::move(remaining);
 
     const int handsAfter = handsLeft_ - 1;
-    const HandEvaluation preEval = evaluateHand(lastPlayed_, extractHandEvalRules(jokers_));
+    const HandEvaluation preEval = evaluateHand(lastPlayed_, extractHandEvalRules(jokers_, disabledJokerIndex_));
     const HandType handKey = (preEval.type == HandType::RoyalFlush) ? HandType::StraightFlush : preEval.type;
     const size_t handKeyIdx = static_cast<size_t>(handKey);
     const int probMult = 1 << std::min(countOwnedJokers(JokerId::J_Oops), 10);
 
-    // DNA: if first hand of round has only 1 card, add a permanent copy to deck and draw it to hand
-    if (handsPlayedThisRoundCount_ == 0 && lastPlayed_.size() == 1 && ownsJoker(JokerId::J_Dna)) {
-        const int dnaCount = countOwnedJokers(JokerId::J_Dna);
+    // DNA: if first hand of round has only 1 card, add a permanent copy to deck and draw it to hand (Blueprint/Brainstorm compatible)
+    if (handsPlayedThisRoundCount_ == 0 && lastPlayed_.size() == 1) {
+        const int dnaCount = countEffectiveJokers(JokerId::J_Dna);
         for (int d = 0; d < dnaCount; ++d) {
             Card copy = lastPlayed_[0];
             copy.id = 0; // Assign new unique ID
@@ -1615,6 +1768,12 @@ ScoreBreakdown GameState::playSelectedHand() {
             inHand.debuffed = isCardDebuffedByBlind(inHand, blindInfo_, ownsJoker(JokerId::J_Pareidolia), ownsJoker(JokerId::J_Smeared));
             hand_.push_back(inHand);
         }
+        if (dnaCount > 0) {
+            for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+                const int tgt = resolveEffectiveJokerIndex(i);
+                if (tgt >= 0 && jokers_[tgt].id == JokerId::J_Dna) emitJokerNotice(i, "Copied!", false, false);
+            }
+        }
     }
 
     // Sixth Sense: if first hand of round is a single 6, destroy it and create a Spectral card
@@ -1623,56 +1782,94 @@ ScoreBreakdown GameState::playSelectedHand() {
         lastPlayed_[0].rank == Rank::Six && ownsJoker(JokerId::J_SixthSense)) {
         destroyCardFromDeck(lastPlayed_[0].id);
         addConsumable(rollRandomSpectral(false));
-    }
-
-    // Seance: if poker hand is a Straight Flush, create a random Spectral card
-    if (preEval.type == HandType::StraightFlush || preEval.type == HandType::RoyalFlush) {
-        const int seanceCount = countOwnedJokers(JokerId::J_Seance);
-        for (int k = 0; k < seanceCount; ++k) {
-            addConsumable(rollRandomSpectral(false));
+        for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+            if (isJokerActiveAt(i) && jokers_[i].id == JokerId::J_SixthSense) emitJokerNotice(i, "+Spectr", false, true);
         }
     }
 
-    // Space Joker: 1 in 4 chance (scaled by Oops! All 6s) to upgrade played poker hand level
-    const int spaceCount = countOwnedJokers(JokerId::J_Space);
+    // Seance: if poker hand is a Straight Flush, create a random Spectral card (Blueprint/Brainstorm compatible)
+    if (preEval.type == HandType::StraightFlush || preEval.type == HandType::RoyalFlush) {
+        const int seanceCount = countEffectiveJokers(JokerId::J_Seance);
+        int made = 0;
+        for (int k = 0; k < seanceCount; ++k) {
+            if (addConsumable(rollRandomSpectral(false))) ++made;
+        }
+        if (made > 0) {
+            for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+                const int tgt = resolveEffectiveJokerIndex(i);
+                if (tgt >= 0 && jokers_[tgt].id == JokerId::J_Seance) emitJokerNotice(i, "+Spectr", false, true);
+            }
+        }
+    }
+
+    // Space Joker: 1 in 4 chance (scaled by Oops! All 6s) to upgrade played poker hand level (Blueprint/Brainstorm compatible)
+    const int spaceCount = countEffectiveJokers(JokerId::J_Space);
     if (spaceCount > 0 && preEval.type != HandType::None) {
         std::uniform_int_distribution<int> spaceRoll(1, 4);
+        int procs = 0;
         for (int s = 0; s < spaceCount; ++s) {
             if (spaceRoll(rng_) <= probMult) {
                 upgradeHandLevel(preEval.type, 1);
+                ++procs;
+            }
+        }
+        if (procs > 0) {
+            for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+                const int tgt = resolveEffectiveJokerIndex(i);
+                if (tgt >= 0 && jokers_[tgt].id == JokerId::J_Space) emitJokerNotice(i, "Lvl Up!", false, false);
             }
         }
     }
 
-    // Vagabond: create a Tarot card if hand is played with $4 or less
+    // Vagabond: create a Tarot card if hand is played with $4 or less (Blueprint/Brainstorm compatible)
     if (money_ <= 4) {
-        const int vagabonds = countOwnedJokers(JokerId::J_Vagabond);
+        const int vagabonds = countEffectiveJokers(JokerId::J_Vagabond);
+        int made = 0;
         for (int v = 0; v < vagabonds && static_cast<int>(consumables_.size()) < maxConsumableSlots(); ++v) {
             consumables_.push_back(rollRandomTarot());
+            ++made;
         }
-    }
-
-    // To Do List: earn $4 if played poker hand matches target
-    for (const auto& j : jokers_) {
-        if (j.id == JokerId::J_TodoList && preEval.type != HandType::None &&
-            static_cast<int32_t>(handKey) == j.targetSuitOrRank) {
-            money_ += 4;
-        }
-    }
-
-    // Superposition: create a Tarot card if poker hand contains an Ace and a Straight
-    if (handContainsStraight(preEval.type) && ownsJoker(JokerId::J_Superposition)) {
-        bool hasAce = false;
-        for (int idx : preEval.scoringIndices) {
-            if (lastPlayed_[idx].enhancement != Enhancement::Stone && lastPlayed_[idx].rank == Rank::Ace) {
-                hasAce = true;
-                break;
+        if (made > 0) {
+            for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+                const int tgt = resolveEffectiveJokerIndex(i);
+                if (tgt >= 0 && jokers_[tgt].id == JokerId::J_Vagabond) emitJokerNotice(i, "+Tarot", false, true);
             }
         }
-        if (hasAce) {
-            const int supCount = countOwnedJokers(JokerId::J_Superposition);
-            for (int s = 0; s < supCount && static_cast<int>(consumables_.size()) < maxConsumableSlots(); ++s) {
-                consumables_.push_back(rollRandomTarot());
+    }
+
+    // To Do List: earn $4 if played poker hand matches target (Blueprint/Brainstorm compatible)
+    for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+        const int tgt = resolveEffectiveJokerIndex(i);
+        if (tgt >= 0 && jokers_[tgt].id == JokerId::J_TodoList && preEval.type != HandType::None &&
+            static_cast<int32_t>(handKey) == jokers_[tgt].targetSuitOrRank) {
+            money_ += 4;
+            emitJokerNotice(i, "+$4", false, true);
+        }
+    }
+
+    // Superposition: create a Tarot card if poker hand contains an Ace and a Straight (Blueprint/Brainstorm compatible)
+    if (handContainsStraight(preEval.type)) {
+        const int supCount = countEffectiveJokers(JokerId::J_Superposition);
+        if (supCount > 0) {
+            bool hasAce = false;
+            for (int idx : preEval.scoringIndices) {
+                if (lastPlayed_[idx].enhancement != Enhancement::Stone && lastPlayed_[idx].rank == Rank::Ace) {
+                    hasAce = true;
+                    break;
+                }
+            }
+            if (hasAce) {
+                int made = 0;
+                for (int s = 0; s < supCount && static_cast<int>(consumables_.size()) < maxConsumableSlots(); ++s) {
+                    consumables_.push_back(rollRandomTarot());
+                    ++made;
+                }
+                if (made > 0) {
+                    for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+                        const int tgt = resolveEffectiveJokerIndex(i);
+                        if (tgt >= 0 && jokers_[tgt].id == JokerId::J_Superposition) emitJokerNotice(i, "+Tarot", false, true);
+                    }
+                }
             }
         }
     }
@@ -1754,36 +1951,26 @@ ScoreBreakdown GameState::playSelectedHand() {
     } else {
         applyPreScoringJokerScaling(preEval);
 
-        // Midas Mask: all played scoring face cards become Gold cards when scored
-        if (ownsJoker(JokerId::J_MidasMask)) {
-            const bool pareidolia = ownsJoker(JokerId::J_Pareidolia);
-            for (int idx : preEval.scoringIndices) {
-                Card& c = lastPlayed_[idx];
-                if (c.debuffed || c.enhancement == Enhancement::Stone) continue;
-                if (pareidolia || c.isFaceCard()) {
-                    c.enhancement = Enhancement::Gold;
-                    for (Card& dc : fullDeck_) {
-                        if (dc.id == c.id) {
-                            dc.enhancement = Enhancement::Gold;
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-
-        // 8 Ball: 1 in 4 chance (scaled by Oops! All 6s) for each played 8 to create a Tarot card
-        const int eightBalls = countOwnedJokers(JokerId::J_8Ball);
+        // 8 Ball: 1 in 4 chance (scaled by Oops! All 6s) for each played 8 to create a Tarot card (Blueprint/Brainstorm compatible)
+        const int eightBalls = countEffectiveJokers(JokerId::J_8Ball);
         if (eightBalls > 0) {
             std::uniform_int_distribution<int> ballRoll(1, 4);
+            int made = 0;
             for (int idx : preEval.scoringIndices) {
                 const Card& c = lastPlayed_[idx];
                 if (!c.debuffed && c.enhancement != Enhancement::Stone && c.rank == Rank::Eight) {
                     for (int b = 0; b < eightBalls && static_cast<int>(consumables_.size()) < maxConsumableSlots(); ++b) {
                         if (ballRoll(rng_) <= probMult) {
                             consumables_.push_back(rollRandomTarot());
+                            ++made;
                         }
                     }
+                }
+            }
+            if (made > 0) {
+                for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+                    const int tgt = resolveEffectiveJokerIndex(i);
+                    if (tgt >= 0 && jokers_[tgt].id == JokerId::J_8Ball) emitJokerNotice(i, "+Tarot", false, true);
                 }
             }
         }
@@ -1806,12 +1993,13 @@ ScoreBreakdown GameState::playSelectedHand() {
             notifyLuckyCardTriggered();
         }
 
-        // Reserved Parking: each face card held in hand has a 1-in-2 chance (scaled by Oops! All 6s) per held trigger to give $1
-        const int parkingCount = countOwnedJokers(JokerId::J_ReservedParking);
+        // Reserved Parking: each face card held in hand has a 1-in-2 chance (scaled by Oops! All 6s) per held trigger to give $1 (Blueprint/Brainstorm compatible)
+        const int parkingCount = countEffectiveJokers(JokerId::J_ReservedParking);
         if (parkingCount > 0 && !hand_.empty()) {
             const bool pareidolia = ownsJoker(JokerId::J_Pareidolia);
-            const int baseHeldTriggers = 1 + countHeldCardRetriggers(jokers_);
+            const int baseHeldTriggers = 1 + countHeldCardRetriggers(jokers_, disabledJokerIndex_);
             std::uniform_int_distribution<int> coin(1, 2);
+            int gained = 0;
             for (const Card& hc : hand_) {
                 if (hc.debuffed || hc.enhancement == Enhancement::Stone) continue;
                 if (!pareidolia && !hc.isFaceCard()) continue;
@@ -1820,7 +2008,17 @@ ScoreBreakdown GameState::playSelectedHand() {
                     for (int p = 0; p < parkingCount; ++p) {
                         if (coin(rng_) <= probMult) {
                             money_ += 1;
+                            ++gained;
                         }
+                    }
+                }
+            }
+            if (gained > 0) {
+                for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+                    const int tgt = resolveEffectiveJokerIndex(i);
+                    if (tgt >= 0 && jokers_[tgt].id == JokerId::J_ReservedParking) {
+                        emitJokerNotice(i, "+$" + std::to_string(gained), false, true);
+                        break;
                     }
                 }
             }
@@ -1869,11 +2067,15 @@ ScoreBreakdown GameState::playSelectedHand() {
         lastMessage_ = "Glass card shattered!";
     }
 
-    // Matador: earn $8 if played hand triggered the Boss Blind ability
+    // Matador: earn $8 if played hand triggered the Boss Blind ability (Blueprint/Brainstorm compatible)
     if (bossTriggered) {
-        const int matadors = countOwnedJokers(JokerId::J_Matador);
+        const int matadors = countEffectiveJokers(JokerId::J_Matador);
         if (matadors > 0) {
             money_ += 8 * matadors;
+            for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+                const int tgt = resolveEffectiveJokerIndex(i);
+                if (tgt >= 0 && jokers_[tgt].id == JokerId::J_Matador) emitJokerNotice(i, "+$8", false, true);
+            }
         }
     }
 
@@ -2051,22 +2253,33 @@ bool GameState::discardSelectedHand() {
         money_ -= 1;
     }
 
-    // Burnt Joker: upgrade level of the first discarded poker hand each round
-    if (isFirstDiscard && ownsJoker(JokerId::J_Burnt)) {
-        const HandEvaluation discEval = evaluateHand(discarded, extractHandEvalRules(jokers_));
-        if (discEval.type != HandType::None) {
-            upgradeHandLevel(discEval.type, countOwnedJokers(JokerId::J_Burnt));
+    // Burnt Joker: upgrade level of the first discarded poker hand each round (Blueprint/Brainstorm compatible)
+    if (isFirstDiscard) {
+        const int burntCount = countEffectiveJokers(JokerId::J_Burnt);
+        if (burntCount > 0) {
+            const HandEvaluation discEval = evaluateHand(discarded, extractHandEvalRules(jokers_, disabledJokerIndex_));
+            if (discEval.type != HandType::None) {
+                upgradeHandLevel(discEval.type, burntCount);
+                for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+                    const int tgt = resolveEffectiveJokerIndex(i);
+                    if (tgt >= 0 && jokers_[tgt].id == JokerId::J_Burnt) emitJokerNotice(i, "Lvl Up!", false, false);
+                }
+            }
         }
     }
 
     // Trading Card: if first discard of round has only 1 card, destroy it and earn $3
     if (isFirstDiscard && discarded.size() == 1 && ownsJoker(JokerId::J_Trading)) {
         destroyCardFromDeck(discarded[0].id);
-        money_ += 3 * countOwnedJokers(JokerId::J_Trading);
+        const int tc = countOwnedJokers(JokerId::J_Trading);
+        money_ += 3 * tc;
+        for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+            if (isJokerActiveAt(i) && jokers_[i].id == JokerId::J_Trading) emitJokerNotice(i, "+$3", false, true);
+        }
     }
 
-    // Faceless Joker: earn $5 if 3 or more face cards are discarded at the same time
-    const int facelessCount = countOwnedJokers(JokerId::J_Faceless);
+    // Faceless Joker: earn $5 if 3 or more face cards are discarded at the same time (Blueprint/Brainstorm compatible)
+    const int facelessCount = countEffectiveJokers(JokerId::J_Faceless);
     if (facelessCount > 0) {
         const bool pareidolia = ownsJoker(JokerId::J_Pareidolia);
         int faceDiscarded = 0;
@@ -2077,17 +2290,25 @@ bool GameState::discardSelectedHand() {
         }
         if (faceDiscarded >= 3) {
             money_ += 5 * facelessCount;
+            for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+                const int tgt = resolveEffectiveJokerIndex(i);
+                if (tgt >= 0 && jokers_[tgt].id == JokerId::J_Faceless) emitJokerNotice(i, "+$5", false, true);
+            }
         }
     }
 
-    // Mail-In Rebate: earn $5 for each discarded card matching target rank
-    for (const auto& j : jokers_) {
-        if (j.id == JokerId::J_Mail) {
+    // Mail-In Rebate: earn $5 for each discarded card matching target rank (Blueprint/Brainstorm compatible)
+    for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+        const int tgt = resolveEffectiveJokerIndex(i);
+        if (tgt >= 0 && jokers_[tgt].id == JokerId::J_Mail) {
+            int gained = 0;
             for (const Card& dc : discarded) {
-                if (dc.enhancement != Enhancement::Stone && static_cast<int32_t>(dc.rank) == j.targetSuitOrRank) {
+                if (dc.enhancement != Enhancement::Stone && static_cast<int32_t>(dc.rank) == jokers_[tgt].targetSuitOrRank) {
                     money_ += 5;
+                    gained += 5;
                 }
             }
+            if (gained > 0) emitJokerNotice(i, "+$" + std::to_string(gained), false, true);
         }
     }
 
@@ -2101,45 +2322,71 @@ bool GameState::discardSelectedHand() {
 
     // Update discard-triggered scaling/decaying Jokers
     const int discardedCount = static_cast<int>(discarded.size());
+    const bool smeared = ownsJoker(JokerId::J_Smeared);
+    auto suitMatchSmeared = [&](Suit s, int targetSuit) -> bool {
+        if (static_cast<int>(s) == targetSuit) return true;
+        if (!smeared) return false;
+        const bool sRed = (s == Suit::Hearts || s == Suit::Diamonds);
+        const bool tRed = (targetSuit == static_cast<int>(Suit::Hearts) || targetSuit == static_cast<int>(Suit::Diamonds));
+        return sRed == tRed;
+    };
     for (size_t i = 0; i < jokers_.size(); ) {
+        if (!isJokerActiveAt(static_cast<int>(i))) { ++i; continue; }
         auto& j = jokers_[i];
         bool destroy = false;
         switch (j.id) {
             case JokerId::J_GreenJoker:
-                j.bonusMult = std::max<int32_t>(0, j.bonusMult - 1);
+                if (j.bonusMult > 0) {
+                    j.bonusMult = std::max<int32_t>(0, j.bonusMult - 1);
+                    emitJokerNotice(static_cast<int>(i), "-1M", true, false);
+                }
                 break;
             case JokerId::J_Ramen:
                 j.xMultHundredths -= discardedCount;
                 if (j.xMultHundredths <= 100) {
                     destroy = true;
                     lastMessage_ = "Ramen eaten!";
+                    emitJokerNotice(static_cast<int>(i), "Eaten!", true, false);
+                } else if (discardedCount > 0) {
+                    emitJokerNotice(static_cast<int>(i), "-X0.0" + std::to_string(discardedCount), true, false);
                 }
                 break;
-            case JokerId::J_Castle:
+            case JokerId::J_Castle: {
+                int addC = 0;
                 for (const Card& dc : discarded) {
                     if (dc.enhancement != Enhancement::Stone &&
-                        (dc.enhancement == Enhancement::Wild ||
-                         static_cast<int>(dc.suit) == j.targetSuitOrRank)) {
+                        (dc.enhancement == Enhancement::Wild || suitMatchSmeared(dc.suit, j.targetSuitOrRank))) {
                         j.bonusChips += 3;
+                        addC += 3;
                     }
                 }
+                if (addC > 0) emitJokerNotice(static_cast<int>(i), "+" + std::to_string(addC) + "C", false, false);
                 break;
-            case JokerId::J_HitTheRoad:
+            }
+            case JokerId::J_HitTheRoad: {
+                int jacks = 0;
                 for (const Card& dc : discarded) {
                     if (dc.enhancement != Enhancement::Stone && dc.rank == Rank::Jack) {
                         j.xMultHundredths += 50;
+                        ++jacks;
                     }
                 }
+                if (jacks > 0) emitJokerNotice(static_cast<int>(i), "+X" + std::to_string(jacks * 5 / 10) + "." + std::to_string((jacks * 5) % 10), true, false);
                 break;
-            case JokerId::J_Yorick:
+            }
+            case JokerId::J_Yorick: {
+                int ups = 0;
                 for (int k = 0; k < discardedCount; ++k) {
                     --j.counter;
                     if (j.counter <= 0) {
                         j.xMultHundredths += 100;
                         j.counter = 23;
+                        ++ups;
                     }
                 }
+                if (ups > 0) emitJokerNotice(static_cast<int>(i), "+X" + std::to_string(ups), true, false);
                 break;
+            }
             default:
                 break;
         }
@@ -2228,9 +2475,11 @@ void GameState::addCardToDeck(Card card, bool alsoAddToDrawPile) {
         copy.debuffed = isCardDebuffedByBlind(copy, blindInfo_);
         drawPile_.push_back(copy);
     }
-    for (auto& j : jokers_) {
-        if (j.id == JokerId::J_Hologram) {
-            j.xMultHundredths += 25;
+    for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+        if (jokers_[i].isPerished()) continue;
+        if (jokers_[i].id == JokerId::J_Hologram) {
+            jokers_[i].xMultHundredths += 25;
+            emitJokerNotice(i, "+X0.25", true, false);
         }
     }
 }
@@ -2257,30 +2506,39 @@ bool GameState::destroyCardFromDeck(int cardId) {
     eraseById(hand_);
     eraseById(discardPile_);
 
-    const bool isFace = (destroyed.enhancement != Enhancement::Stone && destroyed.isFaceCard());
+    const bool isFace = (destroyed.enhancement != Enhancement::Stone &&
+                         (ownsJoker(JokerId::J_Pareidolia) || destroyed.isFaceCard()));
     const bool isGlass = (destroyed.enhancement == Enhancement::Glass);
-    for (auto& j : jokers_) {
+    for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+        if (jokers_[i].isPerished()) continue;
+        auto& j = jokers_[i];
         if (j.id == JokerId::J_Caino && isFace) {
             j.xMultHundredths += 100;
+            emitJokerNotice(i, "+X1", true, false);
         } else if (j.id == JokerId::J_Glass && isGlass) {
             j.xMultHundredths += 75;
+            emitJokerNotice(i, "+X0.75", true, false);
         }
     }
     return true;
 }
 
 void GameState::notifyBoosterPackSkipped() {
-    for (auto& j : jokers_) {
-        if (j.id == JokerId::J_RedCard) {
-            j.bonusMult += 3;
+    for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+        if (jokers_[i].isPerished()) continue;
+        if (jokers_[i].id == JokerId::J_RedCard) {
+            jokers_[i].bonusMult += 3;
+            emitJokerNotice(i, "+3M", true, false);
         }
     }
 }
 
 void GameState::notifyLuckyCardTriggered() {
-    for (auto& j : jokers_) {
-        if (j.id == JokerId::J_LuckyCat) {
-            j.xMultHundredths += 25;
+    for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+        if (jokers_[i].isPerished()) continue;
+        if (jokers_[i].id == JokerId::J_LuckyCat) {
+            jokers_[i].xMultHundredths += 25;
+            emitJokerNotice(i, "+X0.25", true, false);
         }
     }
 }
@@ -2559,14 +2817,21 @@ void GameState::openBoosterPack(BoosterPackType type, GamePhase returnPhase) {
     }
 
     phase_ = GamePhase::BoosterPack;
-    // Hallucination: 1 in 2 chance to create a Tarot card when any Booster Pack is opened
-    const int hallCount = countOwnedJokers(JokerId::J_Hallucination);
+    // Hallucination: 1 in 2 chance to create a Tarot card when any Booster Pack is opened (Blueprint/Brainstorm compatible)
+    const int hallCount = countEffectiveJokers(JokerId::J_Hallucination);
     if (hallCount > 0) {
         const int probMult = 1 << std::min(countOwnedJokers(JokerId::J_Oops), 10);
         std::uniform_int_distribution<int> coin(1, 2);
+        int made = 0;
         for (int k = 0; k < hallCount; ++k) {
             if (coin(rng_) <= probMult) {
-                addConsumable(rollRandomTarot());
+                if (addConsumable(rollRandomTarot())) ++made;
+            }
+        }
+        if (made > 0) {
+            for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+                const int tgt = resolveEffectiveJokerIndex(i);
+                if (tgt >= 0 && jokers_[tgt].id == JokerId::J_Hallucination) emitJokerNotice(i, "+Tarot", false, true);
             }
         }
     }
@@ -2720,9 +2985,11 @@ bool GameState::rerollShop() {
         money_ -= rerollCost_;
         ++rerollCost_;
     }
-    for (auto& j : jokers_) {
-        if (j.id == JokerId::J_Flash) {
-            j.bonusMult += 2;
+    for (int i = 0; i < static_cast<int>(jokers_.size()); ++i) {
+        if (jokers_[i].isPerished()) continue;
+        if (jokers_[i].id == JokerId::J_Flash) {
+            jokers_[i].bonusMult += 2;
+            emitJokerNotice(i, "+2M", true, false);
         }
     }
     populateShopOffers();

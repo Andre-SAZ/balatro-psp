@@ -20,10 +20,11 @@ struct CachedText {
 };
 
 enum class FontSize : uint8_t {
-    Tiny = 0,   // 10pt
-    Small = 1,  // 12pt
-    Medium = 2, // 16pt
-    Large = 3   // 20pt
+    Micro = 0,  // 9pt
+    Tiny = 1,   // 11pt
+    Small = 2,  // 12pt
+    Medium = 3, // 16pt
+    Large = 4   // 20pt
 };
 
 class Assets {
@@ -56,11 +57,14 @@ public:
     void drawTextWrapped(const std::string& text, int x, int y, int maxWidth, SDL_Color color,
                          FontSize size = FontSize::Small, bool centered = false, bool shadow = true,
                          int maxLines = 3);
+    int measureTextWidth(const std::string& text, FontSize size = FontSize::Small) const;
     void clearTextCache();
 
 private:
     SDL_Texture* loadTexture(const char* path);
     TTF_Font* getFont(FontSize size) const;
+    int letterSpacing(FontSize size) const;
+    SDL_Surface* renderTextSurface(TTF_Font* font, const std::string& text, SDL_Color color, int extraSpacing) const;
 
     SDL_Renderer* renderer_ = nullptr;
     SDL_Texture* texDeck_ = nullptr;
@@ -80,6 +84,7 @@ private:
     SDL_Texture* texChips_ = nullptr;
     SDL_Texture* texUiAssets_ = nullptr;
 
+    TTF_Font* fontMicro_ = nullptr;
     TTF_Font* fontTiny_ = nullptr;
     TTF_Font* fontSmall_ = nullptr;
     TTF_Font* fontMed_ = nullptr;

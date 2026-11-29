@@ -1,13 +1,17 @@
 #!/usr/bin/env node
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import zlib from 'zlib';
 
-const RAW_DIR = '/home/andre-ste/balatro-psp/assets_raw/textures/1x';
-const RAW_FONT = '/home/andre-ste/balatro-psp/assets_raw/fonts/m6x11plus.ttf';
-const OUT_TEX_DIR = '/home/andre-ste/balatro-psp/assets/textures';
-const OUT_FONT_DIR = '/home/andre-ste/balatro-psp/assets/fonts';
-const OUT_XMB_DIR = '/home/andre-ste/balatro-psp/assets/xmb';
+const __filename = fileURLToPath(import.meta.url);
+const ROOT_DIR = path.resolve(path.dirname(__filename), '..');
+const RAW_ROOT = path.join(ROOT_DIR, 'assets_raw');
+const RAW_DIR = path.join(RAW_ROOT, 'textures/1x');
+const RAW_FONT = path.join(RAW_ROOT, 'fonts/m6x11plus.ttf');
+const OUT_TEX_DIR = path.join(ROOT_DIR, 'assets/textures');
+const OUT_FONT_DIR = path.join(ROOT_DIR, 'assets/fonts');
+const OUT_XMB_DIR = path.join(ROOT_DIR, 'assets/xmb');
 
 fs.mkdirSync(OUT_TEX_DIR, { recursive: true });
 fs.mkdirSync(OUT_FONT_DIR, { recursive: true });
@@ -200,7 +204,60 @@ function resizeRegionInto(src, sx, sy, sw, sh, dst, dx, dy, dw, dh) {
   }
 }
 
-function resizeGrid(srcFile, outFile, cols, rows, srcCellW, srcCellH, dstCellW, dstCellH, startRow = 0, numRows = rows) {
+// --- Alpha-aware unsharp mask for crisp PSP pixel-art downscales ---
+
+function sharpenRegion(img, rx, ry, rw, rh, amount = 0.45) {
+  if (amount <= 0) return;
+  const copy = new Uint8Array(rw * rh * 4);
+  for (let y = 0; y < rh; y++) {
+    for (let x = 0; x < rw; x++) {
+      const si = ((ry + y) * img.width + (rx + x)) * 4;
+      const di = (y * rw + x) * 4;
+      copy[di] = img.pixels[si];
+      copy[di + 1] = img.pixels[si + 1];
+      copy[di + 2] = img.pixels[si + 2];
+      copy[di + 3] = img.pixels[si + 3];
+    }
+  }
+
+  for (let y = 0; y < rh; y++) {
+    for (let x = 0; x < rw; x++) {
+      const ci = (y * rw + x) * 4;
+      const ca = copy[ci + 3];
+      if (ca < 24) continue;
+
+      let br = 0, bg = 0, bb = 0, bw = 0;
+      for (let oy = -1; oy <= 1; oy++) {
+        const ny = y + oy;
+        if (ny < 0 || ny >= rh) continue;
+        for (let ox = -1; ox <= 1; ox++) {
+          const nx = x + ox;
+          if (nx < 0 || nx >= rw) continue;
+          const ni = (ny * rw + nx) * 4;
+          const na = copy[ni + 3];
+          if (na < 48) continue;
+          const k = (ox === 0 && oy === 0) ? 4 : ((ox === 0 || oy === 0) ? 2 : 1);
+          const w = k * (na / 255);
+          br += copy[ni] * w;
+          bg += copy[ni + 1] * w;
+          bb += copy[ni + 2] * w;
+          bw += w;
+        }
+      }
+
+      if (bw <= 0) continue;
+      const outIdx = ((ry + y) * img.width + (rx + x)) * 4;
+      const mr = br / bw;
+      const mg = bg / bw;
+      const mb = bb / bw;
+      img.pixels[outIdx] = Math.max(0, Math.min(255, Math.round(copy[ci] + (copy[ci] - mr) * amount)));
+      img.pixels[outIdx + 1] = Math.max(0, Math.min(255, Math.round(copy[ci + 1] + (copy[ci + 1] - mg) * amount)));
+      img.pixels[outIdx + 2] = Math.max(0, Math.min(255, Math.round(copy[ci + 2] + (copy[ci + 2] - mb) * amount)));
+    }
+  }
+}
+
+function resizeGrid(srcFile, outFile, cols, rows, srcCellW, srcCellH, dstCellW, dstCellH, startRow = 0, numRows = rows, sharpenAmt = 0.45) {
   const src = decodePNG(path.join(RAW_DIR, srcFile));
   const dst = {
     width: cols * dstCellW,
@@ -222,6 +279,9 @@ function resizeGrid(srcFile, outFile, cols, rows, srcCellW, srcCellH, dstCellW, 
         dstCellW,
         dstCellH
       );
+      if (sharpenAmt > 0) {
+        sharpenRegion(dst, c * dstCellW, r * dstCellH, dstCellW, dstCellH, sharpenAmt);
+      }
     }
   }
 
@@ -229,7 +289,7 @@ function resizeGrid(srcFile, outFile, cols, rows, srcCellW, srcCellH, dstCellW, 
   return dst;
 }
 
-function resizeWhole(srcFile, outFile, dstW, dstH) {
+function resizeWhole(srcFile, outFile, dstW, dstH, sharpenAmt = 0.35) {
   const src = decodePNG(path.join(RAW_DIR, srcFile));
   const dst = {
     width: dstW,
@@ -237,7 +297,281 @@ function resizeWhole(srcFile, outFile, dstW, dstH) {
     pixels: new Uint8Array(dstW * dstH * 4),
   };
   resizeRegionInto(src, 0, 0, src.width, src.height, dst, 0, 0, dstW, dstH);
+  if (sharpenAmt > 0) {
+    sharpenRegion(dst, 0, 0, dstW, dstH, sharpenAmt);
+  }
   encodePNG(dst, path.join(OUT_TEX_DIR, outFile));
+  return dst;
+}
+
+// --- Pixel-perfect 36x48 playing-card deck builder (crisp indices, pips & sharpened face art) ---
+
+const RANK_NAMES_DECK = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+
+const RANK_GLYPHS = {
+  '2': ['.##.', '#..#', '..#.', '.#..', '#...', '####'],
+  '3': ['###.', '...#', '.##.', '...#', '#..#', '.##.'],
+  '4': ['#..#', '#..#', '####', '...#', '...#', '...#'],
+  '5': ['####', '#...', '###.', '...#', '#..#', '.##.'],
+  '6': ['.##.', '#...', '###.', '#..#', '#..#', '.##.'],
+  '7': ['####', '...#', '..#.', '.#..', '.#..', '.#..'],
+  '8': ['.##.', '#..#', '.##.', '#..#', '#..#', '.##.'],
+  '9': ['.##.', '#..#', '.###', '...#', '..#.', '.##.'],
+  '10': ['#..##.', '#.#..#', '#.#..#', '#.#..#', '#.#..#', '#..##.'],
+  'J': ['..##', '...#', '...#', '...#', '#..#', '.##.'],
+  'Q': ['.##.', '#..#', '#..#', '#..#', '#.##', '.###'],
+  'K': ['#..#', '#.#.', '##..', '#.#.', '#..#', '#..#'],
+  'A': ['.##.', '#..#', '#..#', '####', '#..#', '#..#'],
+};
+
+// Suit order: 0=Hearts, 1=Clubs, 2=Diamonds, 3=Spades
+const MINI_SUITS = [
+  ['.#.#.', '#####', '#####', '.###.', '..#..'],
+  ['.###.', '.###.', '##.##', '#####', '..#..', '.###.'],
+  ['..#..', '.###.', '#####', '.###.', '..#..'],
+  ['..#..', '.###.', '#####', '#####', '#.#.#', '.###.'],
+];
+
+const MED_SUITS = [
+  ['.##.##.', '#######', '#######', '#######', '.#####.', '..###..', '...#...'],
+  ['..###..', '..###..', '.#.#.#.', '#######', '#######', '...#...', '..###..'],
+  ['...#...', '..###..', '.#####.', '#######', '.#####.', '..###..', '...#...'],
+  ['...#...', '..###..', '.#####.', '#######', '#######', '.##.##.', '..###..'],
+];
+
+const ACE_SUITS = [
+  [
+    '..###...###..',
+    '.#####.#####.',
+    '#############',
+    '#############',
+    '#############',
+    '#############',
+    '.###########.',
+    '..#########..',
+    '...#######...',
+    '....#####....',
+    '.....###.....',
+    '......#......',
+  ],
+  [
+    '....#####....',
+    '...#######...',
+    '...#######...',
+    '....#####....',
+    '.####.#.####.',
+    '#############',
+    '#############',
+    '#############',
+    '.####.#.####.',
+    '.....###.....',
+    '.....###.....',
+    '....#####....',
+    '...#######...',
+  ],
+  [
+    '......#......',
+    '.....###.....',
+    '....#####....',
+    '...#######...',
+    '..#########..',
+    '.###########.',
+    '#############',
+    '.###########.',
+    '..#########..',
+    '...#######...',
+    '....#####....',
+    '.....###.....',
+    '......#......',
+  ],
+  [
+    '......#......',
+    '.....###.....',
+    '....#####....',
+    '...#######...',
+    '..#########..',
+    '.###########.',
+    '#############',
+    '#############',
+    '#############',
+    '.#####.#####.',
+    '..###.#.###..',
+    '.....###.....',
+    '....#####....',
+    '...#######...',
+  ],
+];
+
+const DEFAULT_SUIT_COLORS = [
+  [240, 52, 100], // Hearts
+  [35, 89, 85],   // Clubs
+  [240, 107, 63], // Diamonds
+  [60, 67, 107],  // Spades
+];
+
+function sampleSuitColor(src, suitRow, cellW = 71, cellH = 95) {
+  // Sample the center of the Ace (col 12) so custom/high-contrast palettes match
+  const cx0 = 12 * cellW + Math.floor(cellW * 0.34);
+  const cy0 = suitRow * cellH + Math.floor(cellH * 0.36);
+  const sw = Math.max(6, Math.floor(cellW * 0.32));
+  const sh = Math.max(6, Math.floor(cellH * 0.28));
+  let sr = 0, sg = 0, sb = 0, cnt = 0;
+  for (let y = cy0; y < cy0 + sh; y++) {
+    for (let x = cx0; x < cx0 + sw; x++) {
+      const idx = (y * src.width + x) * 4;
+      const a = src.pixels[idx + 3];
+      if (a >= 220) {
+        sr += src.pixels[idx];
+        sg += src.pixels[idx + 1];
+        sb += src.pixels[idx + 2];
+        cnt++;
+      }
+    }
+  }
+  if (cnt < 8) return DEFAULT_SUIT_COLORS[suitRow];
+  return [Math.round(sr / cnt), Math.round(sg / cnt), Math.round(sb / cnt)];
+}
+
+function setPixel(img, x, y, col) {
+  if (x < 0 || y < 0 || x >= img.width || y >= img.height) return;
+  const idx = (y * img.width + x) * 4;
+  img.pixels[idx] = col[0];
+  img.pixels[idx + 1] = col[1];
+  img.pixels[idx + 2] = col[2];
+  img.pixels[idx + 3] = 255;
+}
+
+function drawBitmap(img, ox, oy, pattern, col, flipX = false, flipY = false) {
+  const h = pattern.length;
+  const w = pattern[0].length;
+  for (let y = 0; y < h; y++) {
+    const sy = flipY ? (h - 1 - y) : y;
+    const row = pattern[sy];
+    for (let x = 0; x < w; x++) {
+      const sx = flipX ? (w - 1 - x) : x;
+      if (row[sx] === '#') {
+        setPixel(img, ox + x, oy + y, col);
+      }
+    }
+  }
+}
+
+function drawCardCorners(dst, cellX, cellY, rankName, suitRow, col) {
+  const glyph = RANK_GLYPHS[rankName];
+  const mini = MINI_SUITS[suitRow];
+  const gw = glyph[0].length;
+  const gh = glyph.length;
+  const mw = mini[0].length;
+  const mh = mini.length;
+
+  const isFace = (rankName === 'J' || rankName === 'Q' || rankName === 'K');
+  const gx = (rankName === '10' || isFace) ? 2 : 3;
+  const gy = 3;
+  const mx = isFace ? 2 : 3;
+  const my = 10;
+
+  // Top-left index & mini suit
+  drawBitmap(dst, cellX + gx, cellY + gy, glyph, col, false, false);
+  drawBitmap(dst, cellX + mx, cellY + my, mini, col, false, false);
+
+  // Bottom-right index & mini suit (rotated 180 deg)
+  drawBitmap(dst, cellX + (CARD_W - gx - gw), cellY + (CARD_H - gy - gh), glyph, col, true, true);
+  drawBitmap(dst, cellX + (CARD_W - mx - mw), cellY + (CARD_H - my - mh), mini, col, true, true);
+}
+
+function clearRect(img, rx, ry, rw, rh) {
+  for (let y = 0; y < rh; y++) {
+    for (let x = 0; x < rw; x++) {
+      const idx = ((ry + y) * img.width + (rx + x)) * 4;
+      img.pixels[idx] = 0;
+      img.pixels[idx + 1] = 0;
+      img.pixels[idx + 2] = 0;
+      img.pixels[idx + 3] = 0;
+    }
+  }
+}
+
+function buildCrispDeck(srcPath = path.join(RAW_DIR, '8BitDeck.png')) {
+  const src = decodePNG(srcPath);
+  const cols = 13;
+  const rows = 4;
+  const srcCellW = Math.floor(src.width / cols);
+  const srcCellH = Math.floor(src.height / rows);
+  const dst = {
+    width: cols * CARD_W,
+    height: rows * CARD_H,
+    pixels: new Uint8Array(cols * CARD_W * rows * CARD_H * 4),
+  };
+
+  // Classic playing-card pip layouts inside safe central region of 36x48 card
+  // Coordinates are top-left of each pip (7x7 for 2..8, 5x5/5x6 for 9..10)
+  const PIP_LAYOUTS_MED = {
+    '2': [[14, 7, false], [14, 34, true]],
+    '3': [[14, 6, false], [14, 20, false], [14, 35, true]],
+    '4': [[10, 7, false], [19, 7, false], [10, 34, true], [19, 34, true]],
+    '5': [[10, 7, false], [19, 7, false], [14, 20, false], [10, 34, true], [19, 34, true]],
+    '6': [[10, 6, false], [19, 6, false], [10, 20, false], [19, 20, false], [10, 35, true], [19, 35, true]],
+    '7': [[10, 6, false], [19, 6, false], [14, 13, false], [10, 20, false], [19, 20, false], [10, 35, true], [19, 35, true]],
+    '8': [[10, 6, false], [19, 6, false], [14, 13, false], [10, 20, false], [19, 20, false], [14, 28, true], [10, 35, true], [19, 35, true]],
+  };
+
+  const PIP_LAYOUTS_COMPACT = {
+    '9': [
+      [10, 6, false], [21, 6, false],
+      [10, 15, false], [21, 15, false],
+      [15, 21, false],
+      [10, 27, true], [21, 27, true],
+      [10, 36, true], [21, 36, true],
+    ],
+    '10': [
+      [10, 5, false], [21, 5, false],
+      [15, 10, false],
+      [10, 15, false], [21, 15, false],
+      [10, 27, true], [21, 27, true],
+      [15, 32, true],
+      [10, 37, true], [21, 37, true],
+    ],
+  };
+
+  for (let s = 0; s < rows; s++) {
+    const col = sampleSuitColor(src, s, srcCellW, srcCellH);
+    for (let r = 0; r < cols; r++) {
+      const rankName = RANK_NAMES_DECK[r];
+      const cellX = r * CARD_W;
+      const cellY = s * CARD_H;
+
+      if (rankName === 'J' || rankName === 'Q' || rankName === 'K') {
+        // Keep Balatro's iconic face-card artwork in the center with crisp sharpening,
+        // and replace blurred corner indices/mini-suits with pixel-perfect glyphs.
+        resizeRegionInto(src, r * srcCellW, s * srcCellH, srcCellW, srcCellH, dst, cellX, cellY, CARD_W, CARD_H);
+        sharpenRegion(dst, cellX, cellY, CARD_W, CARD_H, 0.55);
+        // Clear old blurred corner indices without touching the inner portrait frame
+        clearRect(dst, cellX + 1, cellY + 1, 7, 16);
+        clearRect(dst, cellX + CARD_W - 8, cellY + CARD_H - 17, 7, 16);
+        drawCardCorners(dst, cellX, cellY, rankName, s, col);
+      } else if (rankName === 'A') {
+        const aceBmp = ACE_SUITS[s];
+        const aw = aceBmp[0].length;
+        const ah = aceBmp.length;
+        drawBitmap(dst, cellX + Math.floor((CARD_W - aw) / 2), cellY + Math.floor((CARD_H - ah) / 2), aceBmp, col);
+        drawCardCorners(dst, cellX, cellY, rankName, s, col);
+      } else if (PIP_LAYOUTS_MED[rankName]) {
+        const pip = MED_SUITS[s];
+        for (const [px, py, flipY] of PIP_LAYOUTS_MED[rankName]) {
+          drawBitmap(dst, cellX + px, cellY + py, pip, col, false, flipY);
+        }
+        drawCardCorners(dst, cellX, cellY, rankName, s, col);
+      } else if (PIP_LAYOUTS_COMPACT[rankName]) {
+        const pip = MINI_SUITS[s];
+        for (const [px, py, flipY] of PIP_LAYOUTS_COMPACT[rankName]) {
+          drawBitmap(dst, cellX + px, cellY + py, pip, col, false, flipY);
+        }
+        drawCardCorners(dst, cellX, cellY, rankName, s, col);
+      }
+    }
+  }
+
+  encodePNG(dst, path.join(OUT_TEX_DIR, 'deck.png'));
   return dst;
 }
 
@@ -548,7 +882,7 @@ function resizeCoverInto(src, dstW, dstH) {
 }
 
 function buildXmbAssets() {
-  const coverPath = '/home/andre-ste/balatro-psp/assets_raw/cover.jpg';
+  const coverPath = path.join(RAW_ROOT, 'cover.jpg');
   if (fs.existsSync(coverPath)) {
     const cover = decodeBaselineJPEG(coverPath);
     encodePNG(resizeCoverInto(cover, 144, 80), path.join(OUT_XMB_DIR, 'ICON0.PNG'));
@@ -581,7 +915,7 @@ function buildXmbAssets() {
 }
 
 function buildButtonSprites() {
-  const srcPath = '/home/andre-ste/balatro-psp/assets_raw/buttons_raw.png';
+  const srcPath = path.join(RAW_ROOT, 'buttons_raw.png');
   if (!fs.existsSync(srcPath)) return;
   const src = decodePNG(srcPath);
   // 10 icons (18x18 each): Cross, Circle, Square, Triangle, Up, Down, Left, Right, L1, R1
@@ -617,7 +951,7 @@ function buildButtonSprites() {
 }
 
 function buildGithubIcon() {
-  const srcPath = '/home/andre-ste/balatro-psp/assets_raw/github_raw.png';
+  const srcPath = path.join(RAW_ROOT, 'github_raw.png');
   if (!fs.existsSync(srcPath)) return;
   const src = decodePNG(srcPath);
   const dstSize = 24;
@@ -645,20 +979,53 @@ function buildGithubIcon() {
 const CARD_W = 36;
 const CARD_H = 48;
 
+const enhanceExistingOnly = process.argv.includes('--enhance-existing') || !fs.existsSync(path.join(RAW_DIR, '8BitDeck.png'));
+
+if (enhanceExistingOnly) {
+  const existingDeckPath = path.join(OUT_TEX_DIR, 'deck.png');
+  if (!fs.existsSync(existingDeckPath)) {
+    throw new Error(`Missing both ${path.join(RAW_DIR, '8BitDeck.png')} and ${existingDeckPath}`);
+  }
+  buildCrispDeck(existingDeckPath);
+  const sharpenSheets = [
+    ['jokers_0.png', 10, 8, CARD_W, CARD_H, 0.35],
+    ['jokers_1.png', 10, 8, CARD_W, CARD_H, 0.35],
+    ['tarots.png',   10, 6, CARD_W, CARD_H, 0.30],
+    ['vouchers.png',  9, 4, CARD_W, CARD_H, 0.30],
+    ['boosters.png',  4, 9, CARD_W, CARD_H, 0.30],
+    ['enhancers.png', 7, 5, CARD_W, CARD_H, 0.25],
+  ];
+  for (const [file, cols, rows, cw, ch, amt] of sharpenSheets) {
+    const p = path.join(OUT_TEX_DIR, file);
+    if (!fs.existsSync(p)) continue;
+    const img = decodePNG(p);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if ((c + 1) * cw <= img.width && (r + 1) * ch <= img.height) {
+          sharpenRegion(img, c * cw, r * ch, cw, ch, amt);
+        }
+      }
+    }
+    encodePNG(img, p);
+  }
+  console.log('Enhanced existing PSP assets in-place: rebuilt crisp pixel-perfect deck.png and sharpened card atlases.');
+  process.exit(0);
+}
+
 const outputs = [
-  ['deck.png',        resizeGrid('8BitDeck.png',          'deck.png',        13, 4, 71, 95, CARD_W, CARD_H)],
-  ['enhancers.png',   resizeGrid('Enhancers.png',         'enhancers.png',    7, 5, 71, 95, CARD_W, CARD_H)],
-  ['jokers_0.png',    resizeGrid('Jokers.png',            'jokers_0.png',    10, 16, 71, 95, CARD_W, CARD_H, 0, 8)],
-  ['jokers_1.png',    resizeGrid('Jokers.png',            'jokers_1.png',    10, 16, 71, 95, CARD_W, CARD_H, 8, 8)],
-  ['tarots.png',      resizeGrid('Tarots.png',            'tarots.png',      10, 6, 71, 95, CARD_W, CARD_H)],
-  ['vouchers.png',    resizeGrid('Vouchers.png',          'vouchers.png',     9, 4, 71, 95, CARD_W, CARD_H)],
-  ['boosters.png',    resizeGrid('boosters.png',          'boosters.png',     4, 9, 71, 95, CARD_W, CARD_H)],
-  ['stickers.png',    resizeGrid('stickers.png',          'stickers.png',     5, 3, 71, 95, CARD_W, CARD_H)],
+  ['deck.png',        buildCrispDeck()],
+  ['enhancers.png',   resizeGrid('Enhancers.png',         'enhancers.png',    7, 5, 71, 95, CARD_W, CARD_H, 0, 5, 0.35)],
+  ['jokers_0.png',    resizeGrid('Jokers.png',            'jokers_0.png',    10, 16, 71, 95, CARD_W, CARD_H, 0, 8, 0.50)],
+  ['jokers_1.png',    resizeGrid('Jokers.png',            'jokers_1.png',    10, 16, 71, 95, CARD_W, CARD_H, 8, 8, 0.50)],
+  ['tarots.png',      resizeGrid('Tarots.png',            'tarots.png',      10, 6, 71, 95, CARD_W, CARD_H, 0, 6, 0.45)],
+  ['vouchers.png',    resizeGrid('Vouchers.png',          'vouchers.png',     9, 4, 71, 95, CARD_W, CARD_H, 0, 4, 0.45)],
+  ['boosters.png',    resizeGrid('boosters.png',          'boosters.png',     4, 9, 71, 95, CARD_W, CARD_H, 0, 9, 0.45)],
+  ['stickers.png',    resizeGrid('stickers.png',          'stickers.png',     5, 3, 71, 95, CARD_W, CARD_H, 0, 3, 0.35)],
   ['blind_chips.png', buildBlindChips()],
-  ['chips.png',       resizeGrid('chips.png',             'chips.png',        5, 2, 29, 29, 20, 20)],
-  ['tags.png',        resizeGrid('tags.png',              'tags.png',         6, 5, 34, 34, 24, 24)],
-  ['shop_sign.png',   resizeGrid('ShopSignAnimation.png', 'shop_sign.png',    4, 1, 113, 57, 64, 32)],
-  ['logo.png',        resizeWhole('balatro.png',          'logo.png',        168, 109)],
+  ['chips.png',       resizeGrid('chips.png',             'chips.png',        5, 2, 29, 29, 20, 20, 0, 2, 0.35)],
+  ['tags.png',        resizeGrid('tags.png',              'tags.png',         6, 5, 34, 34, 24, 24, 0, 5, 0.35)],
+  ['shop_sign.png',   resizeGrid('ShopSignAnimation.png', 'shop_sign.png',    4, 1, 113, 57, 64, 32, 0, 1, 0.35)],
+  ['logo.png',        resizeWhole('balatro.png',          'logo.png',        168, 109, 0.35)],
 ];
 
 // Copy tiny ui_assets.png as-is (72x36)

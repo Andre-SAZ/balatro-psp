@@ -364,6 +364,19 @@ public:
     int disabledJokerIndex() const { return disabledJokerIndex_; }
     int forcedSelectedCardId() const { return forcedSelectedCardId_; }
     bool verdantLeafCleared() const { return verdantLeafCleared_; }
+    struct JokerNoticeEvent {
+        int jokerIndex = -1;
+        std::string text;
+        bool isMult = false;
+        bool isGold = false;
+    };
+
+    std::vector<JokerNoticeEvent> consumeJokerNotices() {
+        std::vector<JokerNoticeEvent> out;
+        out.swap(pendingJokerNotices_);
+        return out;
+    }
+
     const std::vector<int>& playedCardIdsThisAnte() const { return playedCardIdsThisAnte_; }
 
 private:
@@ -387,8 +400,13 @@ private:
     void rollCrimsonHeartDisabledJoker();
     bool isCardPlayedThisAnte(int cardId) const;
     void triggerPerkeoOnLeaveShop();
+    bool isJokerActiveAt(int idx) const;
+    int resolveEffectiveJokerIndex(int idx, int depth = 0) const;
     bool ownsJoker(JokerId id) const;
+    bool ownsJokerAny(JokerId id) const;
     int countOwnedJokers(JokerId id) const;
+    int countEffectiveJokers(JokerId id) const;
+    void emitJokerNotice(int idx, const std::string& text, bool isMult = false, bool isGold = false);
     bool isPlanetUnlocked(ConsumableId id) const;
     ConsumableId rollRandomPlanet();
     ConsumableId rollRandomTarot();
@@ -478,6 +496,7 @@ private:
     uint32_t seed_ = 0;
     std::string seedText_ = "BALATRO1";
     bool endlessMode_ = false;
+    std::vector<JokerNoticeEvent> pendingJokerNotices_;
 };
 
 } // namespace balatro
