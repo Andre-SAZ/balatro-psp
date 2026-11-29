@@ -727,23 +727,38 @@ void GameRenderer::drawCollection(const UIAnimator& anim, const LobbyUIState& lo
     const bool isJokers = (lobby.collectionTab == 0);
     const int cols = 10;
     const int perPage = 20;
-    const int total = isJokers ? totalJokerCount() : static_cast<int>(ConsumableId::Count);
+    const int totalJokers = totalJokerCount();
+    const int totalCons = static_cast<int>(ConsumableId::Count);
+    const int discJokers = lobby.profile.unlockAll ? totalJokers : lobby.profile.discoveredJokerCount();
+    const int discCons = lobby.profile.unlockAll ? totalCons : lobby.profile.discoveredConsumableCount();
+    const int total = isJokers ? totalJokers : totalCons;
     const int totalPages = std::max(1, (total + perPage - 1) / perPage);
     const int curPage = std::clamp(lobby.collectionCursor / perPage, 0, totalPages - 1);
     const int pageStart = curPage * perPage;
     const int pageEnd = std::min(total, pageStart + perPage);
 
-    // Tabs
-    drawIconButton(22, 18, 162, 22, isJokers ? SDL_Color{32, 114, 216, 255} : kColSubPanel,
+    auto isEntryDiscovered = [&](int idx) -> bool {
+        if (isJokers) {
+            return idx >= 0 &&
+                   idx < static_cast<int>(lobby.profile.discoveredJokers.size()) &&
+                   lobby.profile.discoveredJokers[idx] != 0;
+        }
+        return idx >= 0 &&
+               idx < static_cast<int>(lobby.profile.discoveredConsumables.size()) &&
+               lobby.profile.discoveredConsumables[idx] != 0;
+    };
+
+    // Tabs (show discovered / total progress)
+    drawIconButton(22, 18, 166, 22, isJokers ? SDL_Color{32, 114, 216, 255} : kColSubPanel,
                    isJokers ? kColGold : kColBorder, BtnIcon::L1,
-                   "JOKERS (" + std::to_string(totalJokerCount()) + ")" +
-                       (isJokers ? (" " + std::to_string(curPage + 1) + "/" + std::to_string(totalPages)) : ""),
+                   "JOKERS " + std::to_string(discJokers) + "/" + std::to_string(totalJokers) +
+                       (isJokers ? (" (" + std::to_string(curPage + 1) + "/" + std::to_string(totalPages) + ")") : ""),
                    kColWhite, FontSize::Tiny);
 
-    drawIconButton(188, 18, 182, 22, !isJokers ? SDL_Color{174, 82, 184, 255} : kColSubPanel,
+    drawIconButton(192, 18, 178, 22, !isJokers ? SDL_Color{174, 82, 184, 255} : kColSubPanel,
                    !isJokers ? kColGold : kColBorder, BtnIcon::R1,
-                   "CONSUMABLES (" + std::to_string(static_cast<int>(ConsumableId::Count)) + ")" +
-                       (!isJokers ? (" " + std::to_string(curPage + 1) + "/" + std::to_string(totalPages)) : ""),
+                   "ITEMS " + std::to_string(discCons) + "/" + std::to_string(totalCons) +
+                       (!isJokers ? (" (" + std::to_string(curPage + 1) + "/" + std::to_string(totalPages) + ")") : ""),
                    kColWhite, FontSize::Tiny);
 
     drawIconButton(376, 18, 82, 22, {184, 52, 48, 255}, {255, 136, 128, 255},
@@ -756,31 +771,82 @@ void GameRenderer::drawCollection(const UIAnimator& anim, const LobbyUIState& lo
         const int sx = 28 + c * 43;
         const int sy = 50 + r * 56;
         const bool focused = (i == lobby.collectionCursor);
+        const bool revealed = lobby.profile.unlockAll || isEntryDiscovered(i);
 
-        if (isJokers) {
-            drawJokerSprite(static_cast<JokerId>(i), sx, sy, focused, false);
+        if (revealed) {
+            if (isJokers) {
+                drawJokerSprite(static_cast<JokerId>(i), sx, sy, focused, false);
+            } else {
+                drawConsumableSprite(static_cast<ConsumableId>(i), sx, sy, focused);
+            }
         } else {
-            drawConsumableSprite(static_cast<ConsumableId>(i), sx, sy, focused);
+            // Undiscovered silhouette card (Balatro-style hidden collection slot)
+            SDL_Rect shadow{sx + 2, sy + 3, kCardW, kCardH};
+            SDL_SetRenderDrawColor(r_, 0, 0, 0, 105);
+            SDL_RenderFillRect(r_, &shadow);
+
+            drawPanel(sx, sy, kCardW, kCardH, {28, 34, 46, 255}, focused ? kColGold : SDL_Color{62, 74, 92, 255});
+            drawPanel(sx + 3, sy + 3, kCardW - 6, kCardH - 6, {18, 23, 32, 255}, {44, 54, 68, 255});
+            assets_.drawText("?", sx + kCardW / 2, sy + 15,
+                             focused ? kColGold : SDL_Color{104, 118, 138, 255}, FontSize::Medium, true);
+
+            if (focused) {
+                SDL_SetRenderDrawColor(r_, 255, 215, 64, 255);
+                SDL_Rect r1{sx - 1, sy - 1, kCardW + 2, kCardH + 2};
+                SDL_Rect r2{sx - 2, sy - 2, kCardW + 4, kCardH + 4};
+                SDL_RenderDrawRect(r_, &r1);
+                SDL_RenderDrawRect(r_, &r2);
+            }
         }
     }
 
+    // Status / navigation hint strip between grid and detail bar
+    if (lobby.profile.unlockAll) {
+        assets_.drawText("UNLOCK ALL ACTIVE - All collection entries revealed (Achievements Disabled)",
+                         240, 174, kColGold, FontSize::Tiny, true);
+    } else {
+        assets_.drawText("D-Pad: Browse  |  Square: Next Page  |  L1/R1: Switch Tab  |  ?: Not Discovered",
+                         240, 174, kColMuted, FontSize::Tiny, true);
+    }
+
     // Selected item details bar
-    drawPanel(22, 196, 436, 58, kColSubPanel, kColGold);
-    if (isJokers && lobby.collectionCursor < totalJokerCount()) {
+    const bool selDiscovered = isEntryDiscovered(lobby.collectionCursor);
+    const bool selRevealed = lobby.profile.unlockAll || selDiscovered;
+    drawPanel(22, 196, 436, 58, kColSubPanel, selRevealed ? kColGold : kColBorder);
+
+    if (isJokers && lobby.collectionCursor < totalJokers) {
         const auto& d = getJokerDef(static_cast<JokerId>(lobby.collectionCursor));
-        static constexpr const char* kRarityNames[5] = {"", "Common", "Uncommon", "Rare", "Legendary"};
-        const char* rName = (d.rarity >= 1 && d.rarity <= 4) ? kRarityNames[d.rarity] : "Common";
-        assets_.drawText("#" + std::to_string(lobby.collectionCursor + 1) + " " + d.name +
-                         " [" + rName + "]  ($" + std::to_string(d.cost) + ")",
-                         240, 200, kColGold, FontSize::Small, true);
-        assets_.drawTextWrapped(d.description, 240, 218, 416, kColWhite, FontSize::Small, true, true, 2);
-    } else if (!isJokers && lobby.collectionCursor < static_cast<int>(ConsumableId::Count)) {
+        if (selRevealed) {
+            static constexpr const char* kRarityNames[5] = {"", "Common", "Uncommon", "Rare", "Legendary"};
+            const char* rName = (d.rarity >= 1 && d.rarity <= 4) ? kRarityNames[d.rarity] : "Common";
+            const std::string tag = (lobby.profile.unlockAll && !selDiscovered) ? "  [Unlock All]" : "";
+            assets_.drawText("#" + std::to_string(lobby.collectionCursor + 1) + " " + d.name +
+                             " [" + rName + "]  ($" + std::to_string(d.cost) + ")" + tag,
+                             240, 200, kColGold, FontSize::Small, true);
+            assets_.drawTextWrapped(d.description, 240, 218, 416, kColWhite, FontSize::Small, true, true, 2);
+        } else {
+            assets_.drawText("#" + std::to_string(lobby.collectionCursor + 1) + " ???  [Not Discovered]",
+                             240, 200, kColMuted, FontSize::Small, true);
+            const std::string hint = (d.rarity == 4)
+                ? "Find this Legendary Joker via The Soul Spectral card during a run to discover it."
+                : "Buy or acquire this Joker during a run to discover it in your Collection.";
+            assets_.drawTextWrapped(hint, 240, 218, 416, kColMuted, FontSize::Small, true, true, 2);
+        }
+    } else if (!isJokers && lobby.collectionCursor < totalCons) {
         const auto& d = getConsumableDef(static_cast<ConsumableId>(lobby.collectionCursor));
         const char* kindStr = (d.kind == ConsumableKind::Planet) ? "[Planet] "
                             : (d.kind == ConsumableKind::Spectral ? "[Spectral] " : "[Tarot] ");
-        assets_.drawText(std::string(kindStr) + d.name + "   ($" + std::to_string(d.cost) + ")",
-                         240, 200, kColGold, FontSize::Small, true);
-        assets_.drawTextWrapped(d.description, 240, 218, 416, kColWhite, FontSize::Small, true, true, 2);
+        if (selRevealed) {
+            const std::string tag = (lobby.profile.unlockAll && !selDiscovered) ? "  [Unlock All]" : "";
+            assets_.drawText(std::string(kindStr) + d.name + "   ($" + std::to_string(d.cost) + ")" + tag,
+                             240, 200, kColGold, FontSize::Small, true);
+            assets_.drawTextWrapped(d.description, 240, 218, 416, kColWhite, FontSize::Small, true, true, 2);
+        } else {
+            assets_.drawText(std::string(kindStr) + "???  [Not Discovered]",
+                             240, 200, kColMuted, FontSize::Small, true);
+            assets_.drawTextWrapped("Acquire or use this card during a run to discover it in your Collection.",
+                                    240, 218, 416, kColMuted, FontSize::Small, true, true, 2);
+        }
     }
 }
 
@@ -1481,9 +1547,11 @@ void GameRenderer::drawScoringArea(const UIAnimator& anim) {
     }
 
     for (const auto& p : anim.popups()) {
-        SDL_Color bg = p.isMult ? SDL_Color{206, 52, 46, 235} : SDL_Color{28, 106, 212, 235};
-        SDL_Color bd = p.isMult ? SDL_Color{255, 150, 140, 255} : SDL_Color{140, 206, 255, 255};
-        const int pw = 30;
+        SDL_Color bg = p.isGold ? SDL_Color{154, 112, 20, 238}
+                                : (p.isMult ? SDL_Color{206, 52, 46, 235} : SDL_Color{28, 106, 212, 235});
+        SDL_Color bd = p.isGold ? kColGold
+                                : (p.isMult ? SDL_Color{255, 150, 140, 255} : SDL_Color{140, 206, 255, 255});
+        const int pw = std::max(30, static_cast<int>(p.text.size()) * 7 + 8);
         const int ph = 14;
         drawPanel(static_cast<int>(p.x) - pw / 2, static_cast<int>(p.y) - ph / 2, pw, ph, bg, bd);
         assets_.drawText(p.text, static_cast<int>(p.x), static_cast<int>(p.y) - 6, kColWhite, FontSize::Small, true);
@@ -1508,10 +1576,59 @@ void GameRenderer::drawHandArea(const GameState& game, const UIAnimator& anim, F
         const Card& c = hand[i];
         if (anim.isCardHidden(c.id)) continue;
         const CardVisual* v = anim.getHandVisual(c.id);
+        const int popLift = v ? static_cast<int>(v->pop * 12.0f) : 0;
+        const bool heldGlow = v && (v->pop > 0.20f);
         int cx = v ? static_cast<int>(v->x) : (136 + i * 36);
-        int cy = v ? static_cast<int>(v->y) : 186;
+        int cy = (v ? static_cast<int>(v->y) : 186) - popLift;
         const bool locked = ceruleanBell && (c.id == game.forcedSelectedCardId());
-        drawCard(c, cx, cy, showFocus && i == cursorIdx, false, false, game.deckType(), locked);
+        drawCard(c, cx, cy, showFocus && i == cursorIdx, false, heldGlow, game.deckType(), locked);
+    }
+
+    if (showFocus && cursorIdx >= 0 && cursorIdx < static_cast<int>(hand.size())) {
+        const Card& fc = hand[cursorIdx];
+        if (!fc.faceDown &&
+            (fc.enhancement != Enhancement::None || fc.edition != Edition::Base ||
+             fc.seal != Seal::None || fc.bonusChips > 0)) {
+            std::string info;
+            switch (fc.enhancement) {
+                case Enhancement::Bonus: info = "Bonus: +30 Chips"; break;
+                case Enhancement::Mult:  info = "Mult: +4 Mult"; break;
+                case Enhancement::Wild:  info = "Wild: Counts as any suit"; break;
+                case Enhancement::Glass: info = "Glass: X2 Mult (1/4 shatter)"; break;
+                case Enhancement::Steel: info = "Steel: X1.5 Mult while held in hand"; break;
+                case Enhancement::Stone: info = "Stone: +50 Chips (no rank/suit)"; break;
+                case Enhancement::Gold:  info = "Gold: +$3 if held at end of round"; break;
+                case Enhancement::Lucky: info = "Lucky: 1/5 +20 Mult, 1/15 +$20"; break;
+                default: break;
+            }
+            if (fc.edition != Edition::Base) {
+                if (!info.empty()) info += " | ";
+                switch (fc.edition) {
+                    case Edition::Foil:        info += "Foil (+50 Chips)"; break;
+                    case Edition::Holographic: info += "Holo (+10 Mult)"; break;
+                    case Edition::Polychrome:  info += "Poly (X1.5 Mult)"; break;
+                    default: break;
+                }
+            }
+            if (fc.seal != Seal::None) {
+                if (!info.empty()) info += " | ";
+                switch (fc.seal) {
+                    case Seal::Gold:   info += "Gold Seal (+$3)"; break;
+                    case Seal::Red:    info += "Red Seal (Retrigger)"; break;
+                    case Seal::Blue:   info += "Blue Seal (Planet)"; break;
+                    case Seal::Purple: info += "Purple Seal (Tarot)"; break;
+                    default: break;
+                }
+            }
+            if (fc.bonusChips > 0) {
+                if (!info.empty()) info += " | ";
+                info += "+" + std::to_string(fc.bonusChips) + " Chips";
+            }
+            if (!info.empty()) {
+                drawPanel(128, 134, 296, 16, {18, 24, 32, 232}, kColGold);
+                assets_.drawText(info, 276, 136, kColGold, FontSize::Tiny, true, false);
+            }
+        }
     }
 
     if (game.phase() == GamePhase::Playing && !anim.isScoring() && game.selectedCount() > 0) {
@@ -2453,9 +2570,9 @@ void GameRenderer::render(const GameState& game, const UIAnimator& anim,
     } else if (game.phase() == GamePhase::BoosterPack) {
         drawBoosterPackView(game, anim, focusZone, cursorIdx);
     } else {
-        drawScoringArea(anim);
         drawHandArea(game, anim, focusZone, cursorIdx);
         drawDeckPile(game);
+        drawScoringArea(anim);
         if (!anim.isScoring() && game.phase() == GamePhase::Playing &&
             (focusZone == FocusZone::Jokers || focusZone == FocusZone::Consumables)) {
             drawTooltipBar(game, focusZone, cursorIdx);

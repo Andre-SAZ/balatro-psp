@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace balatro {
@@ -46,6 +47,22 @@ struct HandEvaluation {
     std::vector<int> scoringIndices;
 };
 
+struct HeldTriggerEvent {
+    int cardId = 0;
+    int jokerIndex = -1; // -1 for Steel card itself, >= 0 for Baron / Shoot the Moon / Raised Fist
+    int multDelta = 0;
+    int multNum = 1;
+    int multDen = 1;
+    std::string label;
+};
+
+struct CardTriggerPopup {
+    int cardIndex = 0;
+    std::string text;
+    bool isMult = false;
+    bool isGold = false;
+};
+
 struct ScoreBreakdown {
     HandEvaluation eval;
     int handLevel = 1;
@@ -55,6 +72,8 @@ struct ScoreBreakdown {
     int64_t finalMult = 0;
     int64_t totalScore = 0;
     std::vector<JokerTriggerEvent> jokerEvents;
+    std::vector<HeldTriggerEvent> heldEvents;
+    std::vector<CardTriggerPopup> cardPopups;
 };
 
 using HandLevelTable = std::array<HandLevel, static_cast<size_t>(HandType::Count)>;

@@ -51,6 +51,7 @@ enum class ScoringStage : uint8_t {
     Idle = 0,
     SlideIn,
     CardTriggers,
+    HeldTriggers,
     JokerTriggers,
     Tally,
     SlideOut
@@ -128,7 +129,7 @@ public:
 private:
     void computeHandTargets(const std::vector<Card>& hand, int cursorIdx, bool allowCursor);
     void updateScoring(float dt, AudioManager* audio);
-    void spawnPopup(float x, float y, const std::string& text, bool isMult);
+    void spawnPopup(float x, float y, const std::string& text, bool isMult, bool isGold = false);
 
     float time_ = 0.0f;
     float speedMultiplier_ = 1.0f;
@@ -150,6 +151,7 @@ private:
     int64_t displayedRoundScore_ = 0;
     int64_t displayedChips_ = 0;
     int64_t displayedMult_ = 0;
+    double displayedMultF_ = 0.0;
 
     float chipsPulse_ = 0.0f;
     float multPulse_ = 0.0f;
