@@ -1050,6 +1050,80 @@ void GameRenderer::drawEditionOverlay(Edition edition, int x, int y) {
     assets_.drawText(badge, bx + 5, by, kColWhite, FontSize::Tiny, true, false);
 }
 
+void GameRenderer::drawEditionSideBox(Edition edition, int cardX, int cardY, bool preferLeft) {
+    if (edition == Edition::Base) return;
+
+    const char* title = "";
+    const char* bonus = "";
+    SDL_Color fill{24, 30, 40, 248};
+    SDL_Color border{200, 220, 240, 255};
+    SDL_Color titleCol{245, 245, 240, 255};
+    SDL_Color bonusCol{245, 245, 240, 255};
+
+    switch (edition) {
+        case Edition::Foil:
+            title = "Foil";
+            bonus = "+50 Chips";
+            fill = {20, 44, 78, 248};
+            border = {132, 212, 255, 255};
+            titleCol = {170, 228, 255, 255};
+            bonusCol = {104, 198, 255, 255};
+            break;
+        case Edition::Holographic:
+            title = "Holo";
+            bonus = "+10 Mult";
+            fill = {68, 22, 66, 248};
+            border = {255, 136, 238, 255};
+            titleCol = {255, 176, 246, 255};
+            bonusCol = {255, 112, 118, 255};
+            break;
+        case Edition::Polychrome: {
+            const float ph = frameTime_ * 3.5f + static_cast<float>(cardX) * 0.03f;
+            const Uint8 rr = static_cast<Uint8>(165 + 85 * std::sin(ph));
+            const Uint8 gg = static_cast<Uint8>(165 + 85 * std::sin(ph + 2.094f));
+            const Uint8 bb = static_cast<Uint8>(165 + 85 * std::sin(ph + 4.188f));
+            title = "Poly";
+            bonus = "X1.5 Mult";
+            fill = {44, 24, 74, 248};
+            border = {rr, gg, bb, 255};
+            titleCol = {rr, gg, bb, 255};
+            bonusCol = {255, 128, 118, 255};
+            break;
+        }
+        case Edition::Negative:
+            title = "Negative";
+            bonus = "+1 Slot";
+            fill = {24, 14, 48, 250};
+            border = {178, 126, 255, 255};
+            titleCol = {208, 166, 255, 255};
+            bonusCol = {242, 236, 255, 255};
+            break;
+        default:
+            return;
+    }
+
+    const int bw = 54;
+    const int bh = 26;
+    const int rightX = cardX + kCardW + 4;
+    const int leftX = cardX - bw - 4;
+    int bx = rightX;
+    if (preferLeft) {
+        bx = (leftX >= 126) ? leftX : rightX;
+    } else if (rightX + bw > kScreenWidth - 4) {
+        bx = leftX;
+    }
+    bx = std::clamp(bx, 126, kScreenWidth - bw - 4);
+    const int by = std::clamp(cardY + (kCardH - bh) / 2, 6, kScreenHeight - bh - 6);
+
+    SDL_Rect sh{bx + 2, by + 2, bw, bh};
+    SDL_SetRenderDrawColor(r_, 0, 0, 0, 140);
+    SDL_RenderFillRect(r_, &sh);
+
+    drawPanel(bx, by, bw, bh, fill, border);
+    assets_.drawText(title, bx + bw / 2, by + 3, titleCol, FontSize::Micro, true, false);
+    assets_.drawText(bonus, bx + bw / 2, by + 14, bonusCol, FontSize::Micro, true, false);
+}
+
 void GameRenderer::drawCard(const Card& card, int x, int y, bool focused, bool dimmed, bool glow,
                             DeckType deckBack, bool forcedLock) {
     SDL_Rect shadow{x + 2, y + 3, kCardW, kCardH};
@@ -1426,6 +1500,8 @@ void GameRenderer::drawJokerAndConsumableTrays(const GameState& game, const UIAn
     const int jStep = (jSlots <= 5) ? 44 : std::max(18, (222 - kCardW) / (jSlots - 1));
     const bool amberAcorn = (game.phase() == GamePhase::Playing &&
                              game.blindInfo().bossEffect == BossEffect::AmberAcorn);
+    Edition focusEd = Edition::Base;
+    int focusEdX = 0, focusEdY = 0;
     for (int i = 0; i < jSlots; ++i) {
         const int sx = jStartX + i * jStep;
         const int sy = 11;
@@ -1443,10 +1519,18 @@ void GameRenderer::drawJokerAndConsumableTrays(const GameState& game, const UIAn
             drawJokerSprite(ji.id, sx, sy - lift, focused, jp > 0.15f,
                             ji.edition, disabled, amberAcorn, game.deckType(),
                             ji.eternal, ji.perishableRounds, ji.rental);
+            if (focused && !amberAcorn && ji.edition != Edition::Base) {
+                focusEd = ji.edition;
+                focusEdX = sx;
+                focusEdY = sy - lift;
+            }
         }
     }
     assets_.drawText("JOKERS " + std::to_string(jCount) + "/" + std::to_string(jMax),
                      245, 57, {150, 206, 176, 255}, FontSize::Tiny, true, false);
+    if (focusEd != Edition::Base) {
+        drawEditionSideBox(focusEd, focusEdX, focusEdY, false);
+    }
 
     const SDL_Color cBorder = (focusZone == FocusZone::Consumables) ? kColGold : SDL_Color{46, 114, 84, 255};
     drawPanel(368, 8, 104, 58, {16, 56, 40, 210}, cBorder);
@@ -1508,7 +1592,8 @@ void GameRenderer::drawTraySelectionPopup(const GameState& game, const UIAnimato
         const int mw = 74;
         const int mh = 22;
         const int padSide = (jCount > 1 && cursorIdx + 1 < jCount) ? 10 : 4;
-        const int mx = (sx + kCardW + padSide + mw <= 476) ? (sx + kCardW + padSide) : (sx - mw - 4);
+        const bool sellOnRight = (sx + kCardW + padSide + mw <= 476);
+        const int mx = sellOnRight ? (sx + kCardW + padSide) : (sx - mw - 4);
         const int my = cy + (kCardH - mh) / 2;
 
         drawPanel(mx - 2, my - 2, mw + 4, mh + 4, {16, 22, 28, 240}, kColGold);
@@ -1518,6 +1603,9 @@ void GameRenderer::drawTraySelectionPopup(const GameState& game, const UIAnimato
         } else {
             drawIconButton(mx, my, mw, mh, {42, 148, 84, 255}, {132, 236, 174, 255},
                            BtnIcon::Circle, "SELL $" + std::to_string(ji.sellValue()), kColWhite, FontSize::Tiny);
+        }
+        if (!amberAcorn && ji.edition != Edition::Base) {
+            drawEditionSideBox(ji.edition, sx, cy, sellOnRight);
         }
     } else if (focusZone == FocusZone::Consumables) {
         const int cMax = game.maxConsumableSlots();
@@ -1607,6 +1695,8 @@ void GameRenderer::drawHandArea(const GameState& game, const UIAnimator& anim, F
     const bool showFocus = (game.phase() == GamePhase::Playing && focusZone == FocusZone::Hand && !anim.isScoring());
 
     const bool ceruleanBell = (game.blindInfo().bossEffect == BossEffect::CeruleanBell);
+    Edition handFocusEd = Edition::Base;
+    int handFocusEdX = 0, handFocusEdY = 0;
     for (int i = 0; i < static_cast<int>(hand.size()); ++i) {
         const Card& c = hand[i];
         if (anim.isCardHidden(c.id)) continue;
@@ -1617,6 +1707,14 @@ void GameRenderer::drawHandArea(const GameState& game, const UIAnimator& anim, F
         int cy = (v ? static_cast<int>(v->y) : 186) - popLift;
         const bool locked = ceruleanBell && (c.id == game.forcedSelectedCardId());
         drawCard(c, cx, cy, showFocus && i == cursorIdx, false, heldGlow, game.deckType(), locked);
+        if (showFocus && i == cursorIdx && !c.faceDown && c.edition != Edition::Base) {
+            handFocusEd = c.edition;
+            handFocusEdX = cx;
+            handFocusEdY = cy;
+        }
+    }
+    if (handFocusEd != Edition::Base) {
+        drawEditionSideBox(handFocusEd, handFocusEdX, handFocusEdY, false);
     }
 
     if (showFocus && cursorIdx >= 0 && cursorIdx < static_cast<int>(hand.size())) {
@@ -1700,6 +1798,8 @@ void GameRenderer::drawShopView(const GameState& game, const UIAnimator& anim, F
     const int nOffers = static_cast<int>(offers.size());
     const int shopStartX = (nOffers <= 4) ? 152 : ((nOffers == 5) ? 142 : 136);
     const int shopStep = (nOffers <= 4) ? 78 : std::max(44, (324 - kCardW) / std::max(1, nOffers - 1));
+    Edition shopFocusEd = Edition::Base;
+    int shopFocusEdX = 0, shopFocusEdY = 0;
     for (int i = 0; i < nOffers; ++i) {
         const ShopOffer& offer = offers[i];
         const bool focused = (focusZone == FocusZone::Shop && i == cursorIdx);
@@ -1723,10 +1823,18 @@ void GameRenderer::drawShopView(const GameState& game, const UIAnimator& anim, F
                 drawJokerSprite(offer.jokerId, sx, sy - hoverBob, focused, false, offer.edition,
                                 false, false, game.deckType(),
                                 offer.eternal, offer.perishable ? 5 : -1, offer.rental);
+                if (focused && offer.edition != Edition::Base) {
+                    shopFocusEd = offer.edition;
+                    shopFocusEdX = sx;
+                    shopFocusEdY = sy - hoverBob;
+                }
             } else {
                 drawConsumableSprite(offer.consumableId, sx, sy - hoverBob, focused);
             }
         }
+    }
+    if (shopFocusEd != Edition::Base) {
+        drawEditionSideBox(shopFocusEd, shopFocusEdX, shopFocusEdY, false);
     }
 
     // Bottom row: Left = Ante Voucher, Right = 2 Booster Packs
@@ -1828,6 +1936,8 @@ void GameRenderer::drawBoosterPackView(const GameState& game, const UIAnimator& 
     const int startX = 300 - totalW / 2;
     const int targetY = 112;
 
+    Edition packFocusEd = Edition::Base;
+    int packFocusEdX = 0, packFocusEdY = 0;
     for (int i = 0; i < n; ++i) {
         const float rev = anim.packCardReveal(i);
         if (rev <= 0.01f) continue;
@@ -1848,11 +1958,24 @@ void GameRenderer::drawBoosterPackView(const GameState& game, const UIAnimator& 
         }
         if (ch.kind == PackChoice::Kind::Joker) {
             drawJokerSprite(ch.jokerId, cx, cy, focused, false, ch.edition);
+            if (focused && rev >= 0.95f && ch.edition != Edition::Base) {
+                packFocusEd = ch.edition;
+                packFocusEdX = cx;
+                packFocusEdY = cy;
+            }
         } else if (ch.kind == PackChoice::Kind::PlayingCard) {
             drawCard(ch.card, cx, cy, focused, false, false, game.deckType(), false);
+            if (focused && rev >= 0.95f && ch.card.edition != Edition::Base) {
+                packFocusEd = ch.card.edition;
+                packFocusEdX = cx;
+                packFocusEdY = cy;
+            }
         } else {
             drawConsumableSprite(ch.consumableId, cx, cy, focused);
         }
+    }
+    if (packFocusEd != Edition::Base) {
+        drawEditionSideBox(packFocusEd, packFocusEdX, packFocusEdY, false);
     }
 
     // Focused choice tooltip (or owned Joker/Item tooltip when managing trays)

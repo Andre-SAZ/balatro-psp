@@ -148,6 +148,7 @@ private:
                         BtnIcon icon, const std::string& label, SDL_Color textCol,
                         FontSize size = FontSize::Tiny);
     void drawEditionOverlay(Edition edition, int x, int y);
+    void drawEditionSideBox(Edition edition, int cardX, int cardY, bool preferLeft = false);
     void drawCard(const Card& card, int x, int y, bool focused, bool dimmed, bool glow,
                   DeckType deckBack = DeckType::Red, bool forcedLock = false);
     void drawJokerSprite(JokerId id, int x, int y, bool focused, bool glow,
