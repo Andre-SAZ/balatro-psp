@@ -4,7 +4,7 @@ Native **C++17 + SDL2** reimplementation of **Balatro** for the **Sony PSP** (`4
 
 ## Download & Installation
 Grab the latest ready-to-play release from **[GitHub Releases](https://github.com/Andre-SAZ/balatro-psp/releases/latest)**:
-1. Download `Balatro-PSP-v1.1.zip`.
+1. Download `Balatro-PSP-v1.2.zip`.
 2. Extract the `BALATRO_PSP/` folder directly into `ms0:/PSP/GAME/` on your PSP Memory Stick (or open `BALATRO_PSP/EBOOT.PBP` in **PPSSPP**).
 3. Launch **Balatro PSP** from the XMB and play!
 
