@@ -442,11 +442,11 @@ ScoreBreakdown calculateHandScore(const std::vector<Card>& playedCards,
     // 2. Held-in-hand abilities (Steel, Baron, Shoot the Moon, Raised Fist) + Mime & Red Seal retriggers
     if (jokerCtx && jokerCtx->heldCards && !jokerCtx->heldCards->empty()) {
         const auto& held = *jokerCtx->heldCards;
-        // Find lowest-ranked non-Stone card held in hand (rightmost on tie, matching Balatro)
+        // Find lowest-ranked non-Stone, non-debuffed card held in hand (rightmost on tie, matching Balatro)
         int lowestIdx = -1;
         int lowestRank = 999;
         for (int i = 0; i < static_cast<int>(held.size()); ++i) {
-            if (held[i].enhancement == Enhancement::Stone) continue;
+            if (held[i].debuffed || held[i].enhancement == Enhancement::Stone) continue;
             const int r = static_cast<int>(held[i].rank);
             if (r <= lowestRank) {
                 lowestRank = r;

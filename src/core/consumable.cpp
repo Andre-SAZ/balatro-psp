@@ -183,7 +183,7 @@ constexpr std::array<SkipTagDef, static_cast<size_t>(SkipTagId::Count)> kSkipTag
     {SkipTagId::Buffoon,     "Buffoon Tag",    "Free Mega Buffoon Pack",       4, 2},
     {SkipTagId::Orbital,     "Orbital Tag",    "+3 levels to random hand",     5, 2},
     {SkipTagId::Speed,       "Speed Tag",      "+$5 per Blind skipped",        0, 3},
-    {SkipTagId::Economy,     "Economy Tag",    "Double money (max +$40)",      3, 3},
+    {SkipTagId::Economy,     "Economy Tag",    "Double money (max +$40)",      4, 3},
     {SkipTagId::D6,          "D6 Tag",         "Next shop rerolls start $0",   5, 3},
 }};
 

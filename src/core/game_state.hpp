@@ -297,6 +297,17 @@ public:
         uint32_t seed = 0;
         std::string seedText;
         bool endlessMode = false;
+
+        // v10 extended persistence
+        std::vector<uint8_t> consumableNegative;
+        int inflationExtraCost = 0;
+        int roundBonusHandSize = 0;
+        int handsPlayedThisRoundCount = 0;
+        int freeRerollsLeft = 0;
+        bool bossDisabledByLuchador = false;
+        bool isSeeded = false;
+        GamePhase packReturnPhase = GamePhase::Shop;
+        uint8_t skippedBlindsMask = 0;
     };
 
     void restoreFromSnapshot(const Snapshot& snap);
@@ -313,6 +324,10 @@ public:
 
     const std::vector<JokerInstance>& jokers() const { return jokers_; }
     const std::vector<ConsumableId>& consumables() const { return consumables_; }
+    const std::vector<uint8_t>& consumableNegative() const { return consumableNegative_; }
+    bool isConsumableNegative(int idx) const {
+        return idx >= 0 && idx < static_cast<int>(consumableNegative_.size()) && consumableNegative_[idx] != 0;
+    }
     const std::vector<ShopOffer>& shopOffers() const { return shopOffers_; }
     const std::vector<BoosterPackOffer>& shopPacks() const { return shopPacks_; }
     bool hasShopVoucher() const { return hasShopVoucher_; }
@@ -322,11 +337,21 @@ public:
     BoosterPackType activePackType() const { return activePackType_; }
     int packPicksRemaining() const { return packPicksRemaining_; }
     const std::vector<PackChoice>& packChoices() const { return packChoices_; }
+    GamePhase packReturnPhase() const { return packReturnPhase_; }
+    bool packHasHand() const;
+    bool lastPickUsedConsumable() const { return lastPickUsedConsumable_; }
     SkipTagId smallBlindTag() const { return smallBlindTag_; }
     SkipTagId bigBlindTag() const { return bigBlindTag_; }
     const std::vector<SkipTagId>& pendingTags() const { return pendingTags_; }
     int rerollCost() const { return freeRerollsLeft_ > 0 ? 0 : rerollCost_; }
+    int rawRerollCost() const { return rerollCost_; }
     int freeRerollsLeft() const { return freeRerollsLeft_; }
+    int inflationExtraCost() const { return inflationExtraCost_; }
+    int roundBonusHandSize() const { return roundBonusHandSize_; }
+    int handsPlayedThisRoundCount() const { return handsPlayedThisRoundCount_; }
+    bool bossDisabledByLuchador() const { return bossDisabledByLuchador_; }
+    bool isSeeded() const { return isSeeded_; }
+    uint8_t skippedBlindsMask() const { return skippedBlindsMask_; }
     int minAllowedMoney() const;
     const std::string& lastMessage() const { return lastMessage_; }
 
@@ -394,6 +419,13 @@ private:
     HandType mostPlayedHandType() const;
     Edition rollCardEdition(int extraMult = 1);
     void openBoosterPack(BoosterPackType type, GamePhase returnPhase = GamePhase::Shop);
+    void closeBoosterPack();
+    void pushConsumable(ConsumableId id, bool negative = false);
+    void eraseConsumableAt(int idx);
+    void syncConsumableNegativeSize();
+    bool isCardPermanentlyDebuffed(const Card& c) const;
+    void refreshCardDebuff(Card& c) const;
+    void adjustDisabledJokerOnErase(int erasedIdx);
     void rollBossForCurrentAnte();
     void disableCurrentBossBlind(const char* reason);
     void refreshCeruleanBellSelection();
@@ -430,6 +462,7 @@ private:
 
     std::vector<JokerInstance> jokers_;
     std::vector<ConsumableId> consumables_;
+    std::vector<uint8_t> consumableNegative_;
     std::vector<ShopOffer> shopOffers_;
 
     HandLevelTable handLevels_;
@@ -484,6 +517,8 @@ private:
     int packPicksRemaining_ = 0;
     std::vector<PackChoice> packChoices_;
     GamePhase packReturnPhase_ = GamePhase::Shop;
+    std::vector<std::pair<BoosterPackType, GamePhase>> pendingPackQueue_;
+    bool lastPickUsedConsumable_ = false;
 
     SkipTagId smallBlindTag_ = SkipTagId::Investment;
     SkipTagId bigBlindTag_ = SkipTagId::Charm;
@@ -493,6 +528,9 @@ private:
     StakeId stake_ = StakeId::White;
     ChallengeId challenge_ = ChallengeId::None;
     int inflationExtraCost_ = 0;
+    bool bossDisabledByLuchador_ = false;
+    bool isSeeded_ = false;
+    uint8_t skippedBlindsMask_ = 0;
     uint32_t seed_ = 0;
     std::string seedText_ = "BALATRO1";
     bool endlessMode_ = false;

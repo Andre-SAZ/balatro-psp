@@ -24,6 +24,7 @@ struct ProfileData {
     uint8_t musicVolume = 40;  // 0..100
     uint8_t sfxVolume = 70;    // 0..100
     uint32_t completedChallengesMask = 0; // bit (int(ChallengeId) - 1) set when beaten
+    bool highContrastCards = false; // High Contrast deck & suit icons (8BitDeck_opt2)
 
     bool areAchievementsDisabled() const {
         return unlockAll || unlockAllUsed;
@@ -137,6 +138,7 @@ struct ProfileData {
             if (cidx >= 0 && cidx < 31) {
                 completedChallengesMask |= (1u << cidx);
             }
+            return; // Challenge runs do not count toward standard Deck wins / Stake unlocks
         }
         const std::size_t d = static_cast<std::size_t>(deck);
         if (d < deckWins.size()) {

@@ -491,7 +491,7 @@ function clearRect(img, rx, ry, rw, rh) {
   }
 }
 
-function buildCrispDeck(srcPath = path.join(RAW_DIR, '8BitDeck.png')) {
+function buildCrispDeck(srcPath = path.join(RAW_DIR, '8BitDeck.png'), outFile = 'deck.png') {
   const src = decodePNG(srcPath);
   const cols = 13;
   const rows = 4;
@@ -571,7 +571,7 @@ function buildCrispDeck(srcPath = path.join(RAW_DIR, '8BitDeck.png')) {
     }
   }
 
-  encodePNG(dst, path.join(OUT_TEX_DIR, 'deck.png'));
+  encodePNG(dst, path.join(OUT_TEX_DIR, outFile));
   return dst;
 }
 
@@ -974,6 +974,19 @@ function buildGithubIcon() {
   console.log(`GitHub icon generated: github.png (${dstSize}x${dstSize})`);
 }
 
+function buildTrophyIcon() {
+  const srcPath = path.join(RAW_DIR, 'icons.png');
+  if (!fs.existsSync(srcPath)) return null;
+  const src = decodePNG(srcPath);
+  const cell = Math.floor(src.width / 4); // 66x66 cell; col 3, row 0 = golden trophy
+  const dstSize = 20;
+  const dst = { width: dstSize, height: dstSize, pixels: new Uint8Array(dstSize * dstSize * 4) };
+  resizeRegionInto(src, cell * 3, 0, cell, cell, dst, 0, 0, dstSize, dstSize);
+  sharpenRegion(dst, 0, 0, dstSize, dstSize, 0.30);
+  encodePNG(dst, path.join(OUT_TEX_DIR, 'trophy.png'));
+  return dst;
+}
+
 // --- Execute Asset Pipeline ---
 
 const CARD_W = 36;
@@ -1025,8 +1038,20 @@ const outputs = [
   ['chips.png',       resizeGrid('chips.png',             'chips.png',        5, 2, 29, 29, 20, 20, 0, 2, 0.35)],
   ['tags.png',        resizeGrid('tags.png',              'tags.png',         6, 5, 34, 34, 24, 24, 0, 5, 0.35)],
   ['shop_sign.png',   resizeGrid('ShopSignAnimation.png', 'shop_sign.png',    4, 1, 113, 57, 64, 32, 0, 1, 0.35)],
-  ['logo.png',        resizeWhole('balatro.png',          'logo.png',        168, 109, 0.35)],
+  ['logo.png',        resizeWhole(fs.existsSync(path.join(RAW_DIR, 'balatro_alt.png')) ? 'balatro_alt.png' : 'balatro.png', 'logo.png', 168, 109, 0.35)],
 ];
+
+if (fs.existsSync(path.join(RAW_DIR, '8BitDeck_opt2.png'))) {
+  outputs.push(['deck_hc.png', buildCrispDeck(path.join(RAW_DIR, '8BitDeck_opt2.png'), 'deck_hc.png')]);
+}
+const trophyImg = buildTrophyIcon();
+if (trophyImg) {
+  outputs.push(['trophy.png', trophyImg]);
+}
+if (fs.existsSync(path.join(RAW_DIR, 'ui_assets_opt2.png'))) {
+  fs.copyFileSync(path.join(RAW_DIR, 'ui_assets_opt2.png'), path.join(OUT_TEX_DIR, 'ui_assets_hc.png'));
+  outputs.push(['ui_assets_hc.png', decodePNG(path.join(OUT_TEX_DIR, 'ui_assets_hc.png'))]);
+}
 
 // Copy tiny ui_assets.png as-is (72x36)
 fs.copyFileSync(path.join(RAW_DIR, 'ui_assets.png'), path.join(OUT_TEX_DIR, 'ui_assets.png'));

@@ -15,7 +15,7 @@ To make authoring a RetroAchievements set straightforward without chasing pointe
 | `+0x00` | `0x00F00000` | `uint32` | `magic` | Always `0x41524C42` (`"BLRA"`) |
 | `+0x04` | `0x00F00004` | `uint32` | `version` | `2` (`v1.1+`) |
 | `+0x08` | `0x00F00008` | `uint32` | `frameCounter` | Increments every frame |
-| `+0x0C` | `0x00F0000C` | `uint8` | `phase` | `0`=MainMenu, `1`=DeckSelect, `2`=Collection, `3`=BlindSelect, `4`=Playing, `5`=RoundWon, `6`=Shop, `7`=GameOver, `8`=BoosterPack, `9`=Victory |
+| `+0x0C` | `0x00F0000C` | `uint8` | `phase` | `0`=MainMenu, `1`=DeckSelect, `2`=Collection, `3`=BlindSelect, `4`=Playing, `5`=RoundWon, `6`=Shop, `7`=BoosterPack, `8`=Victory, `9`=GameOver |
 | `+0x0D` | `0x00F0000D` | `uint8` | `inRun` | `1` while inside an active run, `0` in lobby |
 | `+0x0E` | `0x00F0000E` | `uint8` | `isSeeded` | `1` if custom seed was entered (guard for unseeded achievements) |
 | `+0x0F` | `0x00F0000F` | `uint8` | `endlessMode` | `1` when continuing past Ante 8 |
@@ -58,10 +58,10 @@ To make authoring a RetroAchievements set straightforward without chasing pointe
 | `+0x90` | `0x00F00090` | `uint8[20]` | `ownedJokerEditions` | Edition per Joker slot: `0`=Base, `1`=Foil, `2`=Holo, `3`=Polychrome, `4`=Negative |
 | `+0xA4` | `0x00F000A4` | `uint8` | `playedHandCount` | Number of cards in last played hand (`0..5`) |
 | `+0xA5` | `0x00F000A5` | `uint8[5]` | `playedCardRank` | Rank per played card: `0`=empty, `1`=2, `2`=3 .. `9`=10, `10`=J, `11`=Q, `12`=K, `13`=Ace |
-| `+0xAA` | `0x00F000AA` | `uint8[5]` | `playedCardSuit` | Suit per played card: `0`=Spades, `1`=Hearts, `2`=Clubs, `3`=Diamonds |
+| `+0xAA` | `0x00F000AA` | `uint8[5]` | `playedCardSuit` | Suit per played card: `0`=Hearts, `1`=Clubs, `2`=Diamonds, `3`=Spades |
 | `+0xAF` | `0x00F000AF` | `uint8[5]` | `playedCardEnhancement` | Enhancement: `0`=None, `1`=Bonus, `2`=Mult, `3`=Wild, `4`=Glass, `5`=Steel, `6`=Stone, `7`=Gold, `8`=Lucky |
 | `+0xB4` | `0x00F000B4` | `uint8[5]` | `playedCardEdition` | Edition: `0`=Base, `1`=Foil, `2`=Holo, `3`=Polychrome, `4`=Negative |
-| `+0xB9` | `0x00F000B9` | `uint8[5]` | `playedCardSeal` | Seal: `0`=None, `1`=Red, `2`=Blue, `3`=Gold, `4`=Purple |
+| `+0xB9` | `0x00F000B9` | `uint8[5]` | `playedCardSeal` | Seal: `0`=None, `1`=Gold, `2`=Red, `3`=Blue, `4`=Purple |
 | `+0xBE` | `0x00F000BE` | `uint8[6]` | `ownedConsumableIds` | Held Consumables (6 slots): `0` = empty, `1..52` = `ConsumableId + 1` |
 | `+0xC4` | `0x00F000C4` | `uint8[8]` | `reserved` | Reserved (`0`) |
 | `+0xCC` | `0x00F000CC` | `uint32` | `endMagic` | Always `0x444E4542` (`"BEND"`) |

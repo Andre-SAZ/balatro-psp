@@ -10,8 +10,8 @@ namespace {
 
 constexpr uint32_t kProfileMagic = 0x504C5442u; // "BTLP"
 constexpr uint32_t kRunMagic = 0x524C5442u;     // "BTLR"
-constexpr uint32_t kProfileSaveVersion = 8u;
-constexpr uint32_t kRunSaveVersion = 9u;
+constexpr uint32_t kProfileSaveVersion = 9u;
+constexpr uint32_t kRunSaveVersion = 10u;
 
 template <typename T>
 void writePod(std::ofstream& out, const T& val) {
@@ -147,6 +147,7 @@ bool SaveManager::saveProfile(const ProfileData& profile) const {
     writePod(out, profile.sfxVolume);
     writePod(out, profile.completedChallengesMask);
     writePod(out, static_cast<uint8_t>((profile.unlockAll || profile.unlockAllUsed) ? 1 : 0));
+    writePod(out, static_cast<uint8_t>(profile.highContrastCards ? 1 : 0));
     out.flush();
     const bool ok = static_cast<bool>(out);
     out.close();
@@ -234,6 +235,12 @@ bool SaveManager::loadProfileInSlot(int slot, ProfileData& outProfile) const {
         tmp.unlockAllUsed = (uUsed != 0) || tmp.unlockAll;
     }
 
+    if (version >= 9u) {
+        uint8_t hc = 0;
+        if (!readPod(in, hc)) return false;
+        tmp.highContrastCards = (hc != 0);
+    }
+
     outProfile = tmp;
     return true;
 }
@@ -256,7 +263,9 @@ bool SaveManager::saveRun(const GameState& game) const {
     writePod(out, kRunSaveVersion);
 
     // Header preview fields
-    const GamePhase savePhase = (ph == GamePhase::BoosterPack) ? GamePhase::Shop : ph;
+    const GamePhase savePhase = (ph == GamePhase::BoosterPack)
+                                    ? ((game.packReturnPhase() == GamePhase::BlindSelect) ? GamePhase::BlindSelect : GamePhase::Shop)
+                                    : ph;
     writePod(out, static_cast<uint8_t>(savePhase));
     writePod(out, static_cast<uint8_t>(game.deckType()));
     writePod(out, static_cast<int32_t>(game.ante()));
@@ -273,7 +282,7 @@ bool SaveManager::saveRun(const GameState& game) const {
     writePod(out, static_cast<int32_t>(game.discardsLeft()));
     writePod(out, static_cast<int64_t>(game.roundScore()));
     writePod(out, static_cast<int32_t>(game.lastRoundPayout()));
-    writePod(out, static_cast<int32_t>(game.rerollCost()));
+    writePod(out, static_cast<int32_t>(game.rawRerollCost()));
 
     // Hand levels
     for (const HandLevel& hl : game.handLevels()) {
@@ -383,6 +392,26 @@ bool SaveManager::saveRun(const GameState& game) const {
         seedBuf[i] = (i < st.size()) ? st[i] : ' ';
     }
     out.write(seedBuf, 8);
+
+    // Extended persistence (v10): shop offer stickers, Negative consumables, run flags & counters
+    for (const auto& offer : game.shopOffers()) {
+        const uint8_t sflags = static_cast<uint8_t>((offer.eternal ? 1u : 0u) |
+                                                    (offer.perishable ? 2u : 0u) |
+                                                    (offer.rental ? 4u : 0u));
+        writePod(out, sflags);
+    }
+    for (size_t i = 0; i < game.consumables().size(); ++i) {
+        writePod(out, static_cast<uint8_t>(game.isConsumableNegative(static_cast<int>(i)) ? 1u : 0u));
+    }
+    writePod(out, static_cast<int32_t>(game.inflationExtraCost()));
+    writePod(out, static_cast<int32_t>(game.roundBonusHandSize()));
+    writePod(out, static_cast<int32_t>(game.handsPlayedThisRoundCount()));
+    writePod(out, static_cast<int32_t>(game.freeRerollsLeft()));
+    const uint8_t extFlags = static_cast<uint8_t>((game.bossDisabledByLuchador() ? 1u : 0u) |
+                                                  (game.isSeeded() ? 2u : 0u));
+    writePod(out, extFlags);
+    writePod(out, static_cast<uint8_t>(game.packReturnPhase()));
+    writePod(out, static_cast<uint8_t>(game.skippedBlindsMask()));
 
     out.flush();
     const bool ok = static_cast<bool>(out);
@@ -507,7 +536,7 @@ bool SaveManager::loadRun(GameState& outGame) const {
     }
 
     uint32_t cCount = 0;
-    if (!readPod(in, cCount) || cCount > 16) return false;
+    if (!readPod(in, cCount) || cCount > 256) return false;
     for (uint32_t i = 0; i < cCount; ++i) {
         uint8_t cid = 0;
         if (!readPod(in, cid) || cid >= static_cast<uint8_t>(ConsumableId::Count)) return false;
@@ -653,6 +682,37 @@ bool SaveManager::loadRun(GameState& outGame) const {
         std::string s(seedBuf, 8);
         while (!s.empty() && s.back() == ' ') s.pop_back();
         snap.seedText = s.empty() ? GameState::formatSeedFromUint(sd) : s;
+    }
+
+    if (version >= 10u) {
+        for (auto& offer : snap.shopOffers) {
+            uint8_t sflags = 0;
+            if (!readPod(in, sflags)) return false;
+            offer.eternal = (sflags & 1u) != 0;
+            offer.perishable = (sflags & 2u) != 0;
+            offer.rental = (sflags & 4u) != 0;
+        }
+        snap.consumableNegative.resize(snap.consumables.size(), 0);
+        for (size_t i = 0; i < snap.consumables.size(); ++i) {
+            uint8_t neg = 0;
+            if (!readPod(in, neg)) return false;
+            snap.consumableNegative[i] = (neg != 0) ? 1u : 0u;
+        }
+        int32_t infl = 0, rBonusH = 0, handsPlayedCnt = 0, freeRr = 0;
+        uint8_t extFlags = 0, packRet = static_cast<uint8_t>(GamePhase::Shop), skipMask = 0;
+        if (!readPod(in, infl) || !readPod(in, rBonusH) || !readPod(in, handsPlayedCnt) ||
+            !readPod(in, freeRr) || !readPod(in, extFlags) || !readPod(in, packRet) ||
+            !readPod(in, skipMask)) {
+            return false;
+        }
+        snap.inflationExtraCost = infl;
+        snap.roundBonusHandSize = rBonusH;
+        snap.handsPlayedThisRoundCount = handsPlayedCnt;
+        snap.freeRerollsLeft = freeRr;
+        snap.bossDisabledByLuchador = (extFlags & 1u) != 0;
+        snap.isSeeded = (extFlags & 2u) != 0;
+        snap.packReturnPhase = static_cast<GamePhase>(packRet);
+        snap.skippedBlindsMask = skipMask;
     }
 
     outGame.restoreFromSnapshot(snap);

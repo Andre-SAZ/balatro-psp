@@ -340,7 +340,7 @@ void UIAnimator::setJokerTrayLayout(int jokerCount, int maxSlots) {
 float UIAnimator::jokerCenterX(int jokerIdx) const {
     const int jSlots = std::max(1, std::max(jokerTrayMaxSlots_, jokerTrayCount_));
     const int jStartX = (jSlots <= 5) ? 136 : 134;
-    const int jStep = (jSlots <= 5) ? 44 : std::max(18, (222 - kCardW) / std::max(1, jSlots - 1));
+    const int jStep = (jSlots <= 5) ? 44 : std::max(8, (222 - kCardW) / std::max(1, jSlots - 1));
     return static_cast<float>(jStartX + jokerIdx * jStep) + kCardW * 0.5f;
 }
 
@@ -351,7 +351,13 @@ void UIAnimator::triggerJokerNotice(int jokerIdx, const std::string& text, bool 
         jokerPops_[jokerIdx] = 1.0f;
         px = jokerCenterX(jokerIdx);
     }
-    spawnPopup(px, 66.0f, text, isMult, isGold);
+    float py = 66.0f;
+    for (const auto& existing : popups_) {
+        if (std::abs(existing.x - px) < 22.0f && std::abs(existing.y - py) < 14.0f) {
+            py -= 13.0f;
+        }
+    }
+    spawnPopup(px, py, text, isMult, isGold);
     if (audio) {
         if (isGold) audio->play(Sfx::Coin);
         else if (isMult) audio->play(Sfx::MultHit);

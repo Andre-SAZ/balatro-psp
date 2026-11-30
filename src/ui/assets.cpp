@@ -72,6 +72,7 @@ SDL_Texture* Assets::loadTexture(const char* path) {
 bool Assets::load(SDL_Renderer* renderer) {
     renderer_ = renderer;
     texDeck_ = loadTexture("assets/textures/deck.png");
+    texDeckHC_ = loadTexture("assets/textures/deck_hc.png");
     texEnhancers_ = loadTexture("assets/textures/enhancers.png");
     texJokers0_ = loadTexture("assets/textures/jokers_0.png");
     texJokers1_ = loadTexture("assets/textures/jokers_1.png");
@@ -87,6 +88,8 @@ bool Assets::load(SDL_Renderer* renderer) {
     texBlindChips_ = loadTexture("assets/textures/blind_chips.png");
     texChips_ = loadTexture("assets/textures/chips.png");
     texUiAssets_ = loadTexture("assets/textures/ui_assets.png");
+    texUiAssetsHC_ = loadTexture("assets/textures/ui_assets_hc.png");
+    texTrophy_ = loadTexture("assets/textures/trophy.png");
 
     fontMicro_ = TTF_OpenFont("assets/fonts/m6x11plus.ttf", 9);
     fontTiny_ = TTF_OpenFont("assets/fonts/m6x11plus.ttf", 11);
@@ -113,6 +116,7 @@ void Assets::unload() {
     };
 
     destroyTex(texDeck_);
+    destroyTex(texDeckHC_);
     destroyTex(texEnhancers_);
     destroyTex(texJokers0_);
     destroyTex(texJokers1_);
@@ -128,6 +132,8 @@ void Assets::unload() {
     destroyTex(texBlindChips_);
     destroyTex(texChips_);
     destroyTex(texUiAssets_);
+    destroyTex(texUiAssetsHC_);
+    destroyTex(texTrophy_);
 
     closeFont(fontMicro_);
     closeFont(fontTiny_);
@@ -261,6 +267,9 @@ SDL_Surface* Assets::renderTextSurface(TTF_Font* font, const std::string& text,
         for (auto& g : glyphs) if (g.surf) SDL_FreeSurface(g.surf);
         return nullptr;
     }
+    if (totalW > 512) {
+        totalW = 512; // PSP GU hardware texture width limit
+    }
 
     SDL_Surface* out = SDL_CreateRGBSurface(0, totalW, maxH, 32,
                                             0x00FF0000u, 0x0000FF00u, 0x000000FFu, 0xFF000000u);
@@ -313,7 +322,7 @@ int Assets::measureTextWidth(const std::string& text, FontSize size) const {
     const std::vector<Uint16> cps = decodeUtf8ToU16(text);
     const int fontH = std::max(1, TTF_FontHeight(font));
     const int extra = letterSpacing(size);
-    const int spaceAdvance = (fontH <= 13) ? 4 : ((fontH <= 18) ? 5 : 6);
+    const int spaceAdvance = (fontH <= 14) ? 4 : ((fontH <= 18) ? 5 : 6);
 
     int totalW = 0;
     for (size_t i = 0; i < cps.size(); ++i) {
@@ -350,39 +359,40 @@ void Assets::drawText(const std::string& text, int x, int y, SDL_Color color,
 
     const int extra = letterSpacing(size);
 
-    auto fetchOrCreate = [&](SDL_Color c) -> const CachedText* {
-        char keyBuf[32];
-        std::snprintf(keyBuf, sizeof(keyBuf), "%u:%02x%02x%02x:",
-                      static_cast<unsigned>(size), c.r, c.g, c.b);
-        std::string key = std::string(keyBuf) + text;
+    char keyBuf[16];
+    std::snprintf(keyBuf, sizeof(keyBuf), "%u:", static_cast<unsigned>(size));
+    std::string key = std::string(keyBuf) + text;
 
-        auto it = textCache_.find(key);
-        if (it == textCache_.end()) {
-            SDL_Surface* surf = renderTextSurface(font, text, c, extra);
-            if (!surf) return nullptr;
-            SDL_Texture* tex = SDL_CreateTextureFromSurface(renderer_, surf);
-            CachedText ct{tex, surf->w, surf->h};
-            SDL_FreeSurface(surf);
-            it = textCache_.emplace(std::move(key), ct).first;
+    auto it = textCache_.find(key);
+    if (it == textCache_.end()) {
+        SDL_Surface* surf = renderTextSurface(font, text, {255, 255, 255, 255}, extra);
+        if (!surf) return;
+        SDL_Texture* tex = SDL_CreateTextureFromSurface(renderer_, surf);
+        if (tex) {
+            SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
         }
-        return &it->second;
-    };
+        CachedText ct{tex, surf->w, surf->h};
+        SDL_FreeSurface(surf);
+        it = textCache_.emplace(std::move(key), ct).first;
+    }
+
+    const CachedText& ct = it->second;
+    if (!ct.tex) return;
+
+    const int baseX = centered ? (x - ct.w / 2) : x;
 
     if (shadow) {
-        if (const CachedText* sh = fetchOrCreate({12, 16, 20, 220})) {
-            if (sh->tex) {
-                SDL_Rect dst{(centered ? (x - sh->w / 2) : x) + 1, y + 1, sh->w, sh->h};
-                SDL_RenderCopy(renderer_, sh->tex, nullptr, &dst);
-            }
-        }
+        const Uint8 shAlpha = static_cast<Uint8>((220 * static_cast<int>(color.a)) / 255);
+        SDL_SetTextureColorMod(ct.tex, 12, 16, 20);
+        SDL_SetTextureAlphaMod(ct.tex, shAlpha);
+        SDL_Rect dst{baseX + 1, y + 1, ct.w, ct.h};
+        SDL_RenderCopy(renderer_, ct.tex, nullptr, &dst);
     }
 
-    if (const CachedText* ct = fetchOrCreate(color)) {
-        if (ct->tex) {
-            SDL_Rect dst{centered ? (x - ct->w / 2) : x, y, ct->w, ct->h};
-            SDL_RenderCopy(renderer_, ct->tex, nullptr, &dst);
-        }
-    }
+    SDL_SetTextureColorMod(ct.tex, color.r, color.g, color.b);
+    SDL_SetTextureAlphaMod(ct.tex, color.a);
+    SDL_Rect dst{baseX, y, ct.w, ct.h};
+    SDL_RenderCopy(renderer_, ct.tex, nullptr, &dst);
 }
 
 void Assets::drawTextWrapped(const std::string& text, int x, int y, int maxWidth, SDL_Color color,

@@ -15,7 +15,7 @@ struct alignas(16) RAState {
     uint32_t magic;                          // +0x00: 0x41524C42 ("BLRA")
     uint32_t version;                        // +0x04: 2
     uint32_t frameCounter;                   // +0x08: increments every frame
-    uint8_t phase;                           // +0x0C: GamePhase enum (9 = Victory, 7 = GameOver)
+    uint8_t phase;                           // +0x0C: GamePhase enum (7 = BoosterPack, 8 = Victory, 9 = GameOver)
     uint8_t inRun;                           // +0x0D: 1 if inside an active run, 0 in lobby
     uint8_t isSeeded;                        // +0x0E: 1 if run uses a custom user-entered seed
     uint8_t endlessMode;                     // +0x0F: 1 if continuing past Ante 8
@@ -59,10 +59,10 @@ struct alignas(16) RAState {
     uint8_t ownedJokerEditions[20];          // +0x90: 0 = Base, 1 = Foil, 2 = Holo, 3 = Polychrome, 4 = Negative
     uint8_t playedHandCount;                 // +0xA4: number of cards in last played hand (0..5)
     uint8_t playedCardRank[5];               // +0xA5: 0 = empty, 1 = 2 .. 9 = 10, 10 = J, 11 = Q, 12 = K, 13 = A
-    uint8_t playedCardSuit[5];               // +0xAA: 0 = Spades, 1 = Hearts, 2 = Clubs, 3 = Diamonds
+    uint8_t playedCardSuit[5];               // +0xAA: 0 = Hearts, 1 = Clubs, 2 = Diamonds, 3 = Spades
     uint8_t playedCardEnhancement[5];        // +0xAF: 0 = None, 1 = Bonus, 2 = Mult, 3 = Wild, 4 = Glass, 5 = Steel, 6 = Stone, 7 = Gold, 8 = Lucky
     uint8_t playedCardEdition[5];            // +0xB4: 0 = Base, 1 = Foil, 2 = Holo, 3 = Polychrome, 4 = Negative
-    uint8_t playedCardSeal[5];               // +0xB9: 0 = None, 1 = Red, 2 = Blue, 3 = Gold, 4 = Purple
+    uint8_t playedCardSeal[5];               // +0xB9: 0 = None, 1 = Gold, 2 = Red, 3 = Blue, 4 = Purple
     uint8_t ownedConsumableIds[6];           // +0xBE: 0 = empty, 1..52 = static_cast<uint8_t>(ConsumableId) + 1
     uint8_t reserved[8];                     // +0xC4: reserved (0)
     uint32_t endMagic;                       // +0xCC: 0x444E4542 ("BEND")

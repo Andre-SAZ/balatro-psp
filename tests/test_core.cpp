@@ -398,6 +398,69 @@ int main() {
             assert(cg.consumables()[1] == ConsumableId::TheEmpress);
             assert(cg.moveConsumableLeft(1));
             assert(cg.consumables()[0] == ConsumableId::TheEmpress);
+
+            // Verify Perkeo real Negative consumables + >16 consumables save/load (run.sav v10)
+            {
+                GameState pg;
+                pg.startNewRun(4242u, DeckType::Red, false, StakeId::White, ChallengeId::None, "SEED1234");
+                assert(pg.isSeeded());
+                assert(pg.addJoker(JokerId::J_Perkeo));
+                assert(pg.addConsumable(ConsumableId::Pluto));
+                for (int k = 0; k < 18; ++k) {
+                    pg.enterShop();
+                    pg.openBlindSelectForNext(); // Perkeo creates Negative copy on leave shop
+                }
+                assert(pg.consumables().size() == 19);
+                assert(!pg.isConsumableNegative(0));
+                assert(pg.isConsumableNegative(1));
+                assert(pg.maxConsumableSlots() == 2 + 18);
+
+                SaveManager v10Sm("/tmp/balatro_psp_test_v10");
+                assert(v10Sm.saveRun(pg));
+                GameState pgLoaded;
+                assert(v10Sm.loadRun(pgLoaded));
+                assert(pgLoaded.isSeeded());
+                assert(pgLoaded.consumables().size() == 19);
+                assert(!pgLoaded.isConsumableNegative(0));
+                assert(pgLoaded.isConsumableNegative(1));
+                assert(pgLoaded.maxConsumableSlots() == 20);
+                v10Sm.deleteRunSave();
+            }
+
+            // Verify Jokerless blocks Negative Jokers (0 Joker slots)
+            {
+                GameState jg;
+                jg.startNewRun(555u, DeckType::Red, false, StakeId::White, ChallengeId::Jokerless);
+                assert(jg.maxJokerSlots() == 0);
+                assert(!jg.addJoker(JokerId::Joker, Edition::Negative));
+                assert(jg.jokers().empty());
+            }
+
+            // Verify Challenge win does NOT increment Red Deck wins or unlock Stakes
+            {
+                ProfileData cp{};
+                cp.recordWin(DeckType::Red, StakeId::White, ChallengeId::TheOmelette);
+                assert(cp.totalWins == 1);
+                assert(cp.isChallengeCompleted(ChallengeId::TheOmelette));
+                assert(cp.deckWins[static_cast<std::size_t>(DeckType::Red)] == 0);
+                assert(cp.deckMaxStake[static_cast<std::size_t>(DeckType::Red)] == 0);
+                cp.highContrastCards = true;
+                SaveManager hcSm("/tmp/balatro_psp_test_hc");
+                assert(hcSm.saveProfile(cp));
+                ProfileData cpLoaded{};
+                assert(hcSm.loadProfile(cpLoaded));
+                assert(cpLoaded.highContrastCards);
+                hcSm.deleteSlot(0);
+            }
+
+            // Verify Boss Blind chip icons & Economy Tag sprite coordinates
+            {
+                assert(createBlindInfo(1, BlindType::Boss, BossEffect::TheHook).chipIconIndex == 7);
+                assert(createBlindInfo(1, BlindType::Boss, BossEffect::TheWall).chipIconIndex == 9);
+                assert(createBlindInfo(8, BlindType::Boss, BossEffect::CrimsonHeart).chipIconIndex == 25);
+                assert(getSkipTagDef(SkipTagId::Economy).spriteCol == 4);
+                assert(getSkipTagDef(SkipTagId::Economy).spriteRow == 3);
+            }
         }
     }
 

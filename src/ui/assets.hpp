@@ -35,7 +35,9 @@ public:
     bool load(SDL_Renderer* renderer);
     void unload();
 
-    SDL_Texture* deck() const { return texDeck_; }
+    SDL_Texture* deck(bool highContrast = false) const {
+        return (highContrast && texDeckHC_) ? texDeckHC_ : texDeck_;
+    }
     SDL_Texture* enhancers() const { return texEnhancers_; }
     SDL_Texture* jokers0() const { return texJokers0_; }
     SDL_Texture* jokers1() const { return texJokers1_; }
@@ -50,7 +52,10 @@ public:
     SDL_Texture* logo() const { return texLogo_; }
     SDL_Texture* blindChips() const { return texBlindChips_; }
     SDL_Texture* chips() const { return texChips_; }
-    SDL_Texture* uiAssets() const { return texUiAssets_; }
+    SDL_Texture* uiAssets(bool highContrast = false) const {
+        return (highContrast && texUiAssetsHC_) ? texUiAssetsHC_ : texUiAssets_;
+    }
+    SDL_Texture* trophy() const { return texTrophy_; }
 
     void drawText(const std::string& text, int x, int y, SDL_Color color,
                   FontSize size = FontSize::Small, bool centered = false, bool shadow = true);
@@ -68,6 +73,7 @@ private:
 
     SDL_Renderer* renderer_ = nullptr;
     SDL_Texture* texDeck_ = nullptr;
+    SDL_Texture* texDeckHC_ = nullptr;
     SDL_Texture* texEnhancers_ = nullptr;
     SDL_Texture* texJokers0_ = nullptr;
     SDL_Texture* texJokers1_ = nullptr;
@@ -83,6 +89,8 @@ private:
     SDL_Texture* texBlindChips_ = nullptr;
     SDL_Texture* texChips_ = nullptr;
     SDL_Texture* texUiAssets_ = nullptr;
+    SDL_Texture* texUiAssetsHC_ = nullptr;
+    SDL_Texture* texTrophy_ = nullptr;
 
     TTF_Font* fontMicro_ = nullptr;
     TTF_Font* fontTiny_ = nullptr;

@@ -121,7 +121,8 @@ private:
     void drawOptionsMenu(const UIAnimator& anim, const LobbyUIState& lobby);
     void drawDeckSelect(const UIAnimator& anim, const LobbyUIState& lobby);
     void drawCollection(const UIAnimator& anim, const LobbyUIState& lobby);
-    void drawBlindSelect(const GameState& game, const UIAnimator& anim);
+    void drawBlindSelect(const GameState& game, const UIAnimator& anim,
+                         FocusZone focusZone, int cursorIdx, const LobbyUIState& lobby);
 
     void drawBackground(float time);
     void drawSidebar(const GameState& game, const UIAnimator& anim);
@@ -148,20 +149,21 @@ private:
                         BtnIcon icon, const std::string& label, SDL_Color textCol,
                         FontSize size = FontSize::Tiny);
     void drawEditionOverlay(Edition edition, int x, int y);
-    void drawEditionSideBox(Edition edition, int cardX, int cardY, bool preferLeft = false);
+    void drawEditionSideBox(Edition edition, int cardX, int cardY, bool preferLeft = false, bool placeBelow = false);
     void drawCard(const Card& card, int x, int y, bool focused, bool dimmed, bool glow,
                   DeckType deckBack = DeckType::Red, bool forcedLock = false);
     void drawJokerSprite(JokerId id, int x, int y, bool focused, bool glow,
                          Edition edition = Edition::Base, bool disabled = false,
                          bool faceDown = false, DeckType deckBack = DeckType::Red,
                          bool eternal = false, int perishableRounds = -1, bool rental = false);
-    void drawConsumableSprite(ConsumableId id, int x, int y, bool focused);
+    void drawConsumableSprite(ConsumableId id, int x, int y, bool focused, bool negative = false);
     void drawVoucherSprite(VoucherId id, int x, int y, bool focused);
     void drawBoosterSprite(BoosterPackType type, int x, int y, bool focused);
 
     SDL_Renderer* r_;
     Assets& assets_;
     float frameTime_ = 0.0f;
+    bool highContrast_ = false;
 };
 
 } // namespace balatro::ui

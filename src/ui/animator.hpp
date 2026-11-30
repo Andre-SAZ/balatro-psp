@@ -119,6 +119,14 @@ public:
     void syncRoundScore(int64_t score) {
         if (!isScoring()) displayedRoundScore_ = score;
     }
+    int displayedMoney(int actualMoney) const {
+        return (isScoring() && hasDeferredMoney_) ? deferredMoney_ : actualMoney;
+    }
+    void setDeferredMoney(int moneyBefore) {
+        deferredMoney_ = moneyBefore;
+        hasDeferredMoney_ = true;
+    }
+    void clearDeferredMoney() { hasDeferredMoney_ = false; }
 
     float chipsPulse() const { return chipsPulse_; }
     float multPulse() const { return multPulse_; }
@@ -154,6 +162,8 @@ private:
     int64_t scoreBefore_ = 0;
     int64_t scoreAfter_ = 0;
     int64_t displayedRoundScore_ = 0;
+    int deferredMoney_ = 0;
+    bool hasDeferredMoney_ = false;
     int64_t displayedChips_ = 0;
     int64_t displayedMult_ = 0;
     double displayedMultF_ = 0.0;
