@@ -81,7 +81,7 @@ endif()
 create_pbp_file(
     TARGET ${PROJECT_NAME}
     TITLE "Balatro PSP"
-    VERSION "00.09"
+    VERSION "01.20"
     ${PBP_EXTRA_ARGS}
 )
 
