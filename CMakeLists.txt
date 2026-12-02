@@ -22,6 +22,7 @@ add_executable(${PROJECT_NAME}
     src/core/blind.cpp
     src/core/game_state.cpp
     src/core/save_manager.cpp
+    src/platform/native_save.cpp
     src/ui/assets.cpp
     src/ui/audio.cpp
     src/ui/animator.cpp
@@ -66,6 +67,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     psphprm
     pspctrl
     psppower
+    psputility
     pthread
     m
 )

@@ -461,6 +461,47 @@ int main() {
                 assert(getSkipTagDef(SkipTagId::Economy).spriteCol == 4);
                 assert(getSkipTagDef(SkipTagId::Economy).spriteRow == 3);
             }
+
+            // Verify native PSP manual save slot container ("BSV1": profile + optional run)
+            {
+                ProfileData sp{};
+                sp.totalRuns = 12;
+                sp.totalWins = 4;
+                sp.highContrastCards = true;
+                sp.markJokerDiscovered(JokerId::J_Perkeo);
+
+                GameState sg;
+                sg.startNewRun(7777u, DeckType::Blue, false, StakeId::Red, ChallengeId::None);
+                assert(sg.addJoker(JokerId::J_Perkeo));
+                const std::string runBlob = SaveManager::encodeRun(sg);
+                assert(!runBlob.empty());
+                const std::string slotWithRun = SaveManager::encodeSlot(sp, runBlob);
+
+                ProfileData outProf{};
+                GameState outGame;
+                std::string outRunBlob;
+                bool hasRun = false;
+                assert(SaveManager::decodeSlot(slotWithRun, outProf, outGame, outRunBlob, hasRun));
+                assert(hasRun);
+                assert(outProf.totalWins == 4);
+                assert(outProf.highContrastCards);
+                assert(outGame.deckType() == DeckType::Blue);
+                assert(outGame.stake() == StakeId::Red);
+                assert(outGame.jokers().size() == 1 && outGame.jokers()[0].id == JokerId::J_Perkeo);
+
+                // Profile-only slot (no active run)
+                const std::string slotProfOnly = SaveManager::encodeSlot(sp, "");
+                ProfileData outProf2{};
+                GameState outGame2;
+                std::string outRunBlob2;
+                bool hasRun2 = true;
+                assert(SaveManager::decodeSlot(slotProfOnly, outProf2, outGame2, outRunBlob2, hasRun2));
+                assert(!hasRun2);
+                assert(outProf2.totalRuns == 12);
+
+                // Corrupted container rejected cleanly
+                assert(!SaveManager::decodeSlot("BAD!", outProf2, outGame2, outRunBlob2, hasRun2));
+            }
         }
     }
 

@@ -69,13 +69,11 @@ struct LobbyUIState {
     // Animated Cash Out screen (RoundWon)
     float cashOutStart = -1.0f;     // animator time when the Cash Out reveal began (-1 = not started)
     bool cashOutRevealAll = false;  // player pressed X to skip the reveal
-    // Profiles (P1..P3)
-    int profileSlot = 0;            // 0..2
-    bool profileSelectOpen = false;
-    int profileSelectCursor = 0;
-    std::array<ProfileData, 3> slotProfiles{};
-    std::array<RunSavePreview, 3> slotRunSaves{};
-    std::array<bool, 3> slotHasProfile{};
+    // Manual native saves (PSP Saved Data Utility)
+    int profileSlot = 0;            // 0..2 = last slot saved to / loaded from
+    bool unsaved = false;           // progress changed since the last manual save/load
+    std::string toast;              // transient status message (save/load results)
+    float toastUntil = 0.0f;        // animator time when the toast disappears
     // Unlock All confirmation (disables RetroAchievements for this profile)
     bool confirmUnlockAll = false;
     // Tray selection state (grab Joker/Consumable to move, use, or sell via side mini-menu)
@@ -116,6 +114,8 @@ public:
                 FocusZone focusZone, int cursorIdx, const LobbyUIState& lobby);
 
 private:
+    void renderScene(const GameState& game, const UIAnimator& anim,
+                     FocusZone focusZone, int cursorIdx, const LobbyUIState& lobby);
     void drawLobbyBackground(float time);
     void drawMainMenu(const UIAnimator& anim, const LobbyUIState& lobby);
     void drawOptionsMenu(const UIAnimator& anim, const LobbyUIState& lobby);
@@ -137,7 +137,6 @@ private:
     void drawActionBar(const GameState& game, const UIAnimator& anim, FocusZone focusZone, const LobbyUIState& lobby);
     void drawModals(const GameState& game, const UIAnimator& anim, const LobbyUIState& lobby);
     void drawCashOut(const GameState& game, const UIAnimator& anim, const LobbyUIState& lobby);
-    void drawProfileSelect(const LobbyUIState& lobby);
     void drawEffectsOverlay(const UIAnimator& anim);
     void drawRunInfoModal(const GameState& game, const LobbyUIState& lobby);
     void drawPauseMenu(const GameState& game, const LobbyUIState& lobby);

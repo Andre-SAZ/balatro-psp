@@ -1,7 +1,9 @@
 #include "save_manager.hpp"
 
 #include <cstdio>
+#include <cstring>
 #include <fstream>
+#include <sstream>
 #include <sys/stat.h>
 
 namespace balatro {
@@ -14,16 +16,16 @@ constexpr uint32_t kProfileSaveVersion = 9u;
 constexpr uint32_t kRunSaveVersion = 10u;
 
 template <typename T>
-void writePod(std::ofstream& out, const T& val) {
+void writePod(std::ostream& out, const T& val) {
     out.write(reinterpret_cast<const char*>(&val), sizeof(T));
 }
 
 template <typename T>
-bool readPod(std::ifstream& in, T& val) {
+bool readPod(std::istream& in, T& val) {
     return static_cast<bool>(in.read(reinterpret_cast<char*>(&val), sizeof(T)));
 }
 
-void writeCards(std::ofstream& out, const std::vector<Card>& cards) {
+void writeCards(std::ostream& out, const std::vector<Card>& cards) {
     const uint32_t n = static_cast<uint32_t>(cards.size());
     writePod(out, n);
     for (const Card& c : cards) {
@@ -39,7 +41,7 @@ void writeCards(std::ofstream& out, const std::vector<Card>& cards) {
     }
 }
 
-bool readCards(std::ifstream& in, std::vector<Card>& cards, uint32_t version) {
+bool readCards(std::istream& in, std::vector<Card>& cards, uint32_t version) {
     uint32_t n = 0;
     if (!readPod(in, n) || n > 512) return false;
     cards.clear();
@@ -124,12 +126,7 @@ void SaveManager::deleteSlot(int slot) const {
     std::remove(runPathForSlot(slot).c_str());
 }
 
-bool SaveManager::saveProfile(const ProfileData& profile) const {
-    ensureDir();
-    const std::string tmp = profilePath() + ".tmp";
-    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-    if (!out) return false;
-
+static void writeProfileStream(std::ostream& out, const ProfileData& profile) {
     writePod(out, kProfileMagic);
     writePod(out, kProfileSaveVersion);
     writePod(out, profile.totalRuns);
@@ -148,22 +145,38 @@ bool SaveManager::saveProfile(const ProfileData& profile) const {
     writePod(out, profile.completedChallengesMask);
     writePod(out, static_cast<uint8_t>((profile.unlockAll || profile.unlockAllUsed) ? 1 : 0));
     writePod(out, static_cast<uint8_t>(profile.highContrastCards ? 1 : 0));
+}
+
+static bool writeBytesToFile(const std::string& path, const std::string& bytes) {
+    const std::string tmp = path + ".tmp";
+    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+    if (!out) return false;
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
     out.flush();
     const bool ok = static_cast<bool>(out);
     out.close();
     if (!ok) return false;
-
-    std::remove(profilePath().c_str());
-    return std::rename(tmp.c_str(), profilePath().c_str()) == 0;
+    std::remove(path.c_str());
+    return std::rename(tmp.c_str(), path.c_str()) == 0;
 }
+
+std::string SaveManager::encodeProfile(const ProfileData& profile) {
+    std::ostringstream os(std::ios::binary);
+    writeProfileStream(os, profile);
+    return os.str();
+}
+
+bool SaveManager::saveProfile(const ProfileData& profile) const {
+    ensureDir();
+    return writeBytesToFile(profilePath(), encodeProfile(profile));
+}
+
 
 bool SaveManager::loadProfile(ProfileData& outProfile) const {
     return loadProfileInSlot(activeSlot_, outProfile);
 }
 
-bool SaveManager::loadProfileInSlot(int slot, ProfileData& outProfile) const {
-    std::ifstream in(profilePathForSlot(slot), std::ios::binary);
-    if (!in) return false;
+static bool readProfileStream(std::istream& in, ProfileData& outProfile) {
 
     uint32_t magic = 0, version = 0;
     if (!readPod(in, magic) || !readPod(in, version)) return false;
@@ -245,19 +258,25 @@ bool SaveManager::loadProfileInSlot(int slot, ProfileData& outProfile) const {
     return true;
 }
 
-bool SaveManager::saveRun(const GameState& game) const {
-    // Only save active in-run phases
-    const GamePhase ph = game.phase();
-    if (ph != GamePhase::BlindSelect && ph != GamePhase::Playing &&
-        ph != GamePhase::RoundWon && ph != GamePhase::Shop &&
-        ph != GamePhase::BoosterPack && ph != GamePhase::Victory) {
-        return false;
-    }
+bool SaveManager::decodeProfile(const std::string& bytes, ProfileData& outProfile) {
+    std::istringstream is(bytes, std::ios::binary);
+    return readProfileStream(is, outProfile);
+}
 
-    ensureDir();
-    const std::string tmp = runPath() + ".tmp";
-    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-    if (!out) return false;
+bool SaveManager::loadProfileInSlot(int slot, ProfileData& outProfile) const {
+    std::ifstream in(profilePathForSlot(slot), std::ios::binary);
+    if (!in) return false;
+    return readProfileStream(in, outProfile);
+}
+
+static bool isSavablePhase(GamePhase ph) {
+    return ph == GamePhase::BlindSelect || ph == GamePhase::Playing ||
+           ph == GamePhase::RoundWon || ph == GamePhase::Shop ||
+           ph == GamePhase::BoosterPack || ph == GamePhase::Victory;
+}
+
+static void writeRunStream(std::ostream& out, const GameState& game) {
+    const GamePhase ph = game.phase();
 
     writePod(out, kRunMagic);
     writePod(out, kRunSaveVersion);
@@ -413,14 +432,22 @@ bool SaveManager::saveRun(const GameState& game) const {
     writePod(out, static_cast<uint8_t>(game.packReturnPhase()));
     writePod(out, static_cast<uint8_t>(game.skippedBlindsMask()));
 
-    out.flush();
-    const bool ok = static_cast<bool>(out);
-    out.close();
-    if (!ok) return false;
-
-    std::remove(runPath().c_str());
-    return std::rename(tmp.c_str(), runPath().c_str()) == 0;
 }
+
+std::string SaveManager::encodeRun(const GameState& game) {
+    if (!isSavablePhase(game.phase())) return std::string();
+    std::ostringstream os(std::ios::binary);
+    writeRunStream(os, game);
+    return os.str();
+}
+
+bool SaveManager::saveRun(const GameState& game) const {
+    const std::string bytes = encodeRun(game);
+    if (bytes.empty()) return false;
+    ensureDir();
+    return writeBytesToFile(runPath(), bytes);
+}
+
 
 RunSavePreview SaveManager::peekRunSave() const {
     return peekRunSaveInSlot(activeSlot_);
@@ -458,9 +485,7 @@ void SaveManager::deleteRunSave() const {
     std::remove(runPath().c_str());
 }
 
-bool SaveManager::loadRun(GameState& outGame) const {
-    std::ifstream in(runPath(), std::ios::binary);
-    if (!in) return false;
+static bool readRunStream(std::istream& in, GameState& outGame) {
 
     uint32_t magic = 0, version = 0;
     if (!readPod(in, magic) || !readPod(in, version)) return false;
@@ -716,6 +741,57 @@ bool SaveManager::loadRun(GameState& outGame) const {
     }
 
     outGame.restoreFromSnapshot(snap);
+    return true;
+}
+
+bool SaveManager::decodeRun(const std::string& bytes, GameState& outGame) {
+    std::istringstream is(bytes, std::ios::binary);
+    return readRunStream(is, outGame);
+}
+
+bool SaveManager::loadRun(GameState& outGame) const {
+    std::ifstream in(runPath(), std::ios::binary);
+    if (!in) return false;
+    return readRunStream(in, outGame);
+}
+
+// Manual save slot container: "BSV1" | u32 profileLen | u32 runLen | profile bytes | run bytes
+std::string SaveManager::encodeSlot(const ProfileData& profile, const std::string& runBlob) {
+    const std::string prof = encodeProfile(profile);
+    std::string out = "BSV1";
+    auto putU32 = [&out](uint32_t v) {
+        out.append(reinterpret_cast<const char*>(&v), sizeof(v));
+    };
+    putU32(static_cast<uint32_t>(prof.size()));
+    putU32(static_cast<uint32_t>(runBlob.size()));
+    out += prof;
+    out += runBlob;
+    return out;
+}
+
+bool SaveManager::decodeSlot(const std::string& bytes, ProfileData& outProfile,
+                             GameState& outGame, std::string& outRunBlob, bool& outHasRun) {
+    outHasRun = false;
+    outRunBlob.clear();
+    if (bytes.size() < 12 || bytes.compare(0, 4, "BSV1") != 0) return false;
+    uint32_t profLen = 0, runLen = 0;
+    std::memcpy(&profLen, bytes.data() + 4, 4);
+    std::memcpy(&runLen, bytes.data() + 8, 4);
+    if (static_cast<uint64_t>(12) + profLen + runLen > bytes.size()) return false;
+    ProfileData prof{};
+    if (!decodeProfile(bytes.substr(12, profLen), prof)) return false;
+    GameState tmp;
+    std::string runBytes;
+    if (runLen > 0) {
+        runBytes = bytes.substr(12 + profLen, runLen);
+        if (!decodeRun(runBytes, tmp)) return false;
+    }
+    outProfile = prof;
+    if (runLen > 0) {
+        outGame = tmp;
+        outRunBlob = runBytes;
+        outHasRun = true;
+    }
     return true;
 }
 

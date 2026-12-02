@@ -187,6 +187,16 @@ public:
     RunSavePreview peekRunSaveInSlot(int slot) const;
     void deleteSlot(int slot) const;
 
+    // In-memory (de)serialization used by the native PSP Saved Data Utility
+    static std::string encodeProfile(const ProfileData& profile);
+    static bool decodeProfile(const std::string& bytes, ProfileData& outProfile);
+    static std::string encodeRun(const GameState& game); // empty when not in an active run
+    static bool decodeRun(const std::string& bytes, GameState& outGame);
+    static std::string encodeSlot(const ProfileData& profile, const std::string& runBlob);
+    static bool decodeSlot(const std::string& bytes, ProfileData& outProfile,
+                           GameState& outGame, std::string& outRunBlob, bool& outHasRun);
+
+    // Legacy file-based paths (kept only to import pre-v1.2.1 saves)
     // Profile (Roguelite permanent meta-progression for active slot)
     bool saveProfile(const ProfileData& profile) const;
     bool loadProfile(ProfileData& outProfile) const;

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
-const version = process.argv[2] || 'v1.2.1';
+const version = process.argv[2] || 'v1.3';
 const rootDir = process.cwd();
 const buildDir = path.join(rootDir, 'build');
 const ebootPath = path.join(buildDir, 'EBOOT.PBP');
@@ -53,7 +53,12 @@ function collectFiles(dir, prefix, list) {
         const rel = `${prefix}/${ent.name}`;
         if (ent.isDirectory()) {
             // Skip xmb/ because ICON0.PNG and PIC1.PNG are already embedded in EBOOT.PBP
-            if (rel === 'BALATRO_PSP/assets/xmb') continue;
+            if (rel === 'BALATRO_PSP/assets/xmb') {
+                // Only ICON0.PNG is needed at runtime (used as the Saved Data icon)
+                const icon = path.join(full, 'ICON0.PNG');
+                if (fs.existsSync(icon)) list.push({ full: icon, rel: rel + '/ICON0.PNG' });
+                continue;
+            }
             collectFiles(full, rel, list);
         } else if (ent.isFile()) {
             list.push({ full, rel });

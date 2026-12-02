@@ -608,7 +608,7 @@ function alphaBlit(src, dst, dx, dy) {
       if (sa <= 0) continue;
       const di = (ty * dst.width + tx) * 4;
       const inv = 1 - sa;
-      dst.pixels[di]     = Math.min(255, Math.round(src.pixels[si] * sa + dst.pixels[di] * inv));
+      dst.pixels[di] = Math.min(255, Math.round(src.pixels[si] * sa + dst.pixels[di] * inv));
       dst.pixels[di + 1] = Math.min(255, Math.round(src.pixels[si + 1] * sa + dst.pixels[di + 1] * inv));
       dst.pixels[di + 2] = Math.min(255, Math.round(src.pixels[si + 2] * sa + dst.pixels[di + 2] * inv));
       dst.pixels[di + 3] = 255;
@@ -646,10 +646,10 @@ function decodeBaselineJPEG(filePath) {
   const buf = fs.readFileSync(filePath);
   if (buf[0] !== 0xff || buf[1] !== 0xd8) throw new Error(`Invalid JPEG: ${filePath}`);
   const zigzag = [
-     0,  1,  5,  6, 14, 15, 27, 28,
-     2,  4,  7, 13, 16, 26, 29, 42,
-     3,  8, 12, 17, 25, 30, 41, 43,
-     9, 11, 18, 24, 31, 40, 44, 53,
+    0, 1, 5, 6, 14, 15, 27, 28,
+    2, 4, 7, 13, 16, 26, 29, 42,
+    3, 8, 12, 17, 25, 30, 41, 43,
+    9, 11, 18, 24, 31, 40, 44, 53,
     10, 19, 23, 32, 39, 45, 52, 54,
     20, 22, 33, 38, 46, 51, 55, 60,
     21, 34, 37, 47, 50, 56, 59, 61,
@@ -822,7 +822,7 @@ function decodeBaselineJPEG(filePath) {
             const diff = t ? extend(readBits(t), t) : 0;
             c.pred += diff;
             blockCoeff[0] = c.pred * qt[0];
-            for (let k = 1; k < 64; ) {
+            for (let k = 1; k < 64;) {
               const rs = decodeHuff(huffAC[c.acId]);
               if (rs === 0x00) break;
               const r = rs >> 4, s = rs & 0x0f;
@@ -854,7 +854,7 @@ function decodeBaselineJPEG(filePath) {
           const Cb = sample(1) - 128;
           const Cr = sample(2) - 128;
           const idx = (gy * width + gx) * 4;
-          pixels[idx]     = Math.max(0, Math.min(255, Math.round(Y + 1.402 * Cr)));
+          pixels[idx] = Math.max(0, Math.min(255, Math.round(Y + 1.402 * Cr)));
           pixels[idx + 1] = Math.max(0, Math.min(255, Math.round(Y - 0.344136 * Cb - 0.714136 * Cr)));
           pixels[idx + 2] = Math.max(0, Math.min(255, Math.round(Y + 1.772 * Cb)));
           pixels[idx + 3] = 255;
@@ -915,39 +915,228 @@ function buildXmbAssets() {
 }
 
 function buildButtonSprites() {
-  const srcPath = path.join(RAW_ROOT, 'buttons_raw.png');
-  if (!fs.existsSync(srcPath)) return;
-  const src = decodePNG(srcPath);
-  // 10 icons (18x18 each): Cross, Circle, Square, Triangle, Up, Down, Left, Right, L1, R1
-  const picks = [
-    [0, 0], [1, 0], [2, 0], [3, 0],
-    [4, 0], [5, 0], [6, 0], [7, 0],
-    [2, 1], [3, 1],
-  ];
-  const cell = 18;
-  const dst = { width: picks.length * cell, height: cell, pixels: new Uint8Array(picks.length * cell * cell * 4) };
-  for (let i = 0; i < picks.length; i++) {
-    const [col, row] = picks[i];
-    const sx0 = 1 + col * 19;
-    const sy0 = (row === 0) ? 14 : 33;
+  // 10 crisp 1:1 14x14 pixel-art PSP button icons (zero nearest-neighbor scaling distortion):
+  // 0:Cross, 1:Circle, 2:Square, 3:Triangle, 4:Up, 5:Down, 6:Left, 7:Right, 8:L, 9:R
+  const cell = 14;
+  const count = 10;
+  const dst = { width: count * cell, height: cell, pixels: new Uint8Array(count * cell * cell * 4) };
+
+  const put = (idx, x, y, r, g, b, a = 255) => {
+    if (x < 0 || x >= cell || y < 0 || y >= cell) return;
+    const di = (y * dst.width + (idx * cell + x)) * 4;
+    dst.pixels[di] = r;
+    dst.pixels[di + 1] = g;
+    dst.pixels[di + 2] = b;
+    dst.pixels[di + 3] = a;
+  };
+
+  const drawPattern = (idx, rows, palette) => {
     for (let y = 0; y < cell; y++) {
+      const line = rows[y];
       for (let x = 0; x < cell; x++) {
-        const si = ((sy0 + y) * src.width + (sx0 + x)) * 4;
-        const r = src.pixels[si], g = src.pixels[si + 1], b = src.pixels[si + 2], a = src.pixels[si + 3];
-        // Key out lavender cell bg (195,134,255) and grid line purple (138,90,157)
-        const isLav = Math.abs(r - 195) <= 6 && Math.abs(g - 134) <= 6 && Math.abs(b - 255) <= 6;
-        const isGrid = Math.abs(r - 138) <= 6 && Math.abs(g - 90) <= 6 && Math.abs(b - 157) <= 6;
-        const di = (y * dst.width + (i * cell + x)) * 4;
-        if (isLav || isGrid || a === 0) {
-          dst.pixels[di] = 0; dst.pixels[di + 1] = 0; dst.pixels[di + 2] = 0; dst.pixels[di + 3] = 0;
-        } else {
-          dst.pixels[di] = r; dst.pixels[di + 1] = g; dst.pixels[di + 2] = b; dst.pixels[di + 3] = a;
-        }
+        const ch = line[x];
+        const col = palette[ch];
+        if (col) put(idx, x, y, col[0], col[1], col[2], col[3] ?? 255);
       }
     }
-  }
+  };
+
+  const pal = {
+    '.': null,
+    'k': [14, 18, 24, 255],      // dark outline
+    'd': [44, 52, 66, 255],      // button body dark
+    'm': [66, 76, 94, 255],      // button body mid
+    'h': [98, 110, 130, 255],    // button highlight
+    'w': [246, 248, 252, 255],   // bright white
+    'g': [128, 138, 154, 255],   // inactive dpad
+    'x': [102, 184, 255, 255],   // Cross blue
+    'o': [255, 108, 104, 255],   // Circle red
+    's': [242, 138, 224, 255],   // Square pink
+    't': [76, 232, 166, 255],    // Triangle green
+  };
+
+  // 0: Cross (X)
+  drawPattern(0, [
+    '....kkkkkk....',
+    '..kkhhhhhhkk..',
+    '.khhddddddhhk.',
+    '.khddxddxddhk.',
+    'khddxxddxxddhk',
+    'khdddxxxxdddhk',
+    'khddddxxddddhk',
+    'khddddxxddddhk',
+    'khdddxxxxdddhk',
+    'khddxxddxxddhk',
+    '.khddxddxddhk.',
+    '.kddddddddddk.',
+    '..kkddddddkk..',
+    '....kkkkkk....',
+  ], pal);
+
+  // 1: Circle (O)
+  drawPattern(1, [
+    '....kkkkkk....',
+    '..kkhhhhhhkk..',
+    '.khhddddddhhk.',
+    '.khddooooddhk.',
+    'khddooddooddhk',
+    'khdooddddoodhk',
+    'khdooddddoodhk',
+    'khdooddddoodhk',
+    'khdooddddoodhk',
+    'khddooddooddhk',
+    '.khddooooddhk.',
+    '.kddddddddddk.',
+    '..kkddddddkk..',
+    '....kkkkkk....',
+  ], pal);
+
+  // 2: Square ([])
+  drawPattern(2, [
+    '....kkkkkk....',
+    '..kkhhhhhhkk..',
+    '.khhddddddhhk.',
+    '.khdssssssdhk.',
+    'khddssssssddhk',
+    'khddssddssddhk',
+    'khddssddssddhk',
+    'khddssddssddhk',
+    'khddssddssddhk',
+    'khddssssssddhk',
+    '.khdssssssdhk.',
+    '.kddddddddddk.',
+    '..kkddddddkk..',
+    '....kkkkkk....',
+  ], pal);
+
+  // 3: Triangle (/\)
+  drawPattern(3, [
+    '....kkkkkk....',
+    '..kkhhhhhhkk..',
+    '.khhddddddhhk.',
+    '.khdddttdddhk.',
+    'khdddttttdddhk',
+    'khddttddttddhk',
+    'khddttddttddhk',
+    'khdttddddttdhk',
+    'khdttttttttdhk',
+    'khdttttttttdhk',
+    '.khddddddddhk.',
+    '.kddddddddddk.',
+    '..kkddddddkk..',
+    '....kkkkkk....',
+  ], pal);
+
+  // 4: D-Pad Up
+  drawPattern(4, [
+    '....kkkkkk....',
+    '....kwwwwk....',
+    '....kwwwwk....',
+    '....kwwwwk....',
+    'kkkkkwwwwkkkkk',
+    'kggggkwwkggggk',
+    'kggggdkkdggggk',
+    'kggggdkkdggggk',
+    'kggggddddggggk',
+    'kkkkkggggkkkkk',
+    '....kggggk....',
+    '....kggggk....',
+    '....kggggk....',
+    '....kkkkkk....',
+  ], pal);
+
+  // 5: D-Pad Down
+  drawPattern(5, [
+    '....kkkkkk....',
+    '....kggggk....',
+    '....kggggk....',
+    '....kggggk....',
+    'kkkkkggggkkkkk',
+    'kggggddddggggk',
+    'kggggdkkdggggk',
+    'kggggdkkdggggk',
+    'kggggkwwkggggk',
+    'kkkkkwwwwkkkkk',
+    '....kwwwwk....',
+    '....kwwwwk....',
+    '....kwwwwk....',
+    '....kkkkkk....',
+  ], pal);
+
+  // 6: D-Pad Left
+  drawPattern(6, [
+    '....kkkkkk....',
+    '....kggggk....',
+    '....kggggk....',
+    '....kggggk....',
+    'kkkkkggggkkkkk',
+    'kwwwwkdddggggk',
+    'kwwwwwkkdggggk',
+    'kwwwwwkkdggggk',
+    'kwwwwkdddggggk',
+    'kkkkkggggkkkkk',
+    '....kggggk....',
+    '....kggggk....',
+    '....kggggk....',
+    '....kkkkkk....',
+  ], pal);
+
+  // 7: D-Pad Right
+  drawPattern(7, [
+    '....kkkkkk....',
+    '....kggggk....',
+    '....kggggk....',
+    '....kggggk....',
+    'kkkkkggggkkkkk',
+    'kggggdddkwwwwk',
+    'kggggdkkwwwwwk',
+    'kggggdkkwwwwwk',
+    'kggggdddkwwwwk',
+    'kkkkkggggkkkkk',
+    '....kggggk....',
+    '....kggggk....',
+    '....kggggk....',
+    '....kkkkkk....',
+  ], pal);
+
+  // 8: L shoulder trigger (crisp PSP L pill)
+  drawPattern(8, [
+    '..............',
+    '..kkkkkkkkkk..',
+    '.khhhhhhhhhhk.',
+    'khddddddddddhk',
+    'khdddwwdddddhk',
+    'khdddwwdddddhk',
+    'khdddwwdddddhk',
+    'khdddwwdddddhk',
+    'khdddwwdddddhk',
+    'khdddwwwwwwdhk',
+    'khdddwwwwwwdhk',
+    'kddddddddddddk',
+    '.kkkkkkkkkkkk.',
+    '..............',
+  ], pal);
+
+  // 9: R shoulder trigger (crisp PSP R pill)
+  drawPattern(9, [
+    '..............',
+    '..kkkkkkkkkk..',
+    '.khhhhhhhhhhk.',
+    'khddddddddddhk',
+    'khdddwwwwwddhk',
+    'khdddwwddwwdhk',
+    'khdddwwddwwdhk',
+    'khdddwwwwwddhk',
+    'khdddwwdwwddhk',
+    'khdddwwddwwdhk',
+    'khdddwwddwwdhk',
+    'kddddddddddddk',
+    '.kkkkkkkkkkkk.',
+    '..............',
+  ], pal);
+
   encodePNG(dst, path.join(OUT_TEX_DIR, 'buttons.png'));
-  console.log(`Button sprites generated: buttons.png (${dst.width}x${dst.height}, 10 icons)`);
+  console.log(`Button sprites generated: buttons.png (${dst.width}x${dst.height}, 10 crisp 14x14 icons)`);
 }
 
 function buildGithubIcon() {
@@ -1003,9 +1192,9 @@ if (enhanceExistingOnly) {
   const sharpenSheets = [
     ['jokers_0.png', 10, 8, CARD_W, CARD_H, 0.35],
     ['jokers_1.png', 10, 8, CARD_W, CARD_H, 0.35],
-    ['tarots.png',   10, 6, CARD_W, CARD_H, 0.30],
-    ['vouchers.png',  9, 4, CARD_W, CARD_H, 0.30],
-    ['boosters.png',  4, 9, CARD_W, CARD_H, 0.30],
+    ['tarots.png', 10, 6, CARD_W, CARD_H, 0.30],
+    ['vouchers.png', 9, 4, CARD_W, CARD_H, 0.30],
+    ['boosters.png', 4, 9, CARD_W, CARD_H, 0.30],
     ['enhancers.png', 7, 5, CARD_W, CARD_H, 0.25],
   ];
   for (const [file, cols, rows, cw, ch, amt] of sharpenSheets) {
@@ -1026,19 +1215,19 @@ if (enhanceExistingOnly) {
 }
 
 const outputs = [
-  ['deck.png',        buildCrispDeck()],
-  ['enhancers.png',   resizeGrid('Enhancers.png',         'enhancers.png',    7, 5, 71, 95, CARD_W, CARD_H, 0, 5, 0.35)],
-  ['jokers_0.png',    resizeGrid('Jokers.png',            'jokers_0.png',    10, 16, 71, 95, CARD_W, CARD_H, 0, 8, 0.50)],
-  ['jokers_1.png',    resizeGrid('Jokers.png',            'jokers_1.png',    10, 16, 71, 95, CARD_W, CARD_H, 8, 8, 0.50)],
-  ['tarots.png',      resizeGrid('Tarots.png',            'tarots.png',      10, 6, 71, 95, CARD_W, CARD_H, 0, 6, 0.45)],
-  ['vouchers.png',    resizeGrid('Vouchers.png',          'vouchers.png',     9, 4, 71, 95, CARD_W, CARD_H, 0, 4, 0.45)],
-  ['boosters.png',    resizeGrid('boosters.png',          'boosters.png',     4, 9, 71, 95, CARD_W, CARD_H, 0, 9, 0.45)],
-  ['stickers.png',    resizeGrid('stickers.png',          'stickers.png',     5, 3, 71, 95, CARD_W, CARD_H, 0, 3, 0.35)],
+  ['deck.png', buildCrispDeck()],
+  ['enhancers.png', resizeGrid('Enhancers.png', 'enhancers.png', 7, 5, 71, 95, CARD_W, CARD_H, 0, 5, 0.35)],
+  ['jokers_0.png', resizeGrid('Jokers.png', 'jokers_0.png', 10, 16, 71, 95, CARD_W, CARD_H, 0, 8, 0.50)],
+  ['jokers_1.png', resizeGrid('Jokers.png', 'jokers_1.png', 10, 16, 71, 95, CARD_W, CARD_H, 8, 8, 0.50)],
+  ['tarots.png', resizeGrid('Tarots.png', 'tarots.png', 10, 6, 71, 95, CARD_W, CARD_H, 0, 6, 0.45)],
+  ['vouchers.png', resizeGrid('Vouchers.png', 'vouchers.png', 9, 4, 71, 95, CARD_W, CARD_H, 0, 4, 0.45)],
+  ['boosters.png', resizeGrid('boosters.png', 'boosters.png', 4, 9, 71, 95, CARD_W, CARD_H, 0, 9, 0.45)],
+  ['stickers.png', resizeGrid('stickers.png', 'stickers.png', 5, 3, 71, 95, CARD_W, CARD_H, 0, 3, 0.35)],
   ['blind_chips.png', buildBlindChips()],
-  ['chips.png',       resizeGrid('chips.png',             'chips.png',        5, 2, 29, 29, 20, 20, 0, 2, 0.35)],
-  ['tags.png',        resizeGrid('tags.png',              'tags.png',         6, 5, 34, 34, 24, 24, 0, 5, 0.35)],
-  ['shop_sign.png',   resizeGrid('ShopSignAnimation.png', 'shop_sign.png',    4, 1, 113, 57, 64, 32, 0, 1, 0.35)],
-  ['logo.png',        resizeWhole(fs.existsSync(path.join(RAW_DIR, 'balatro_alt.png')) ? 'balatro_alt.png' : 'balatro.png', 'logo.png', 168, 109, 0.35)],
+  ['chips.png', resizeGrid('chips.png', 'chips.png', 5, 2, 29, 29, 20, 20, 0, 2, 0.35)],
+  ['tags.png', resizeGrid('tags.png', 'tags.png', 6, 5, 34, 34, 24, 24, 0, 5, 0.35)],
+  ['shop_sign.png', resizeGrid('ShopSignAnimation.png', 'shop_sign.png', 4, 1, 113, 57, 64, 32, 0, 1, 0.35)],
+  ['logo.png', resizeWhole(fs.existsSync(path.join(RAW_DIR, 'balatro_alt.png')) ? 'balatro_alt.png' : 'balatro.png', 'logo.png', 168, 109, 0.35)],
 ];
 
 if (fs.existsSync(path.join(RAW_DIR, '8BitDeck_opt2.png'))) {
