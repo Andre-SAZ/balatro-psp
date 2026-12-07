@@ -761,7 +761,7 @@ int main(int argc, char* argv[]) {
                 lobby.pause.musicVolume = audio.musicVolume();
                 lobby.pause.sfxVolume = audio.sfxVolume();
                 lobby.pause.muted = audio.isMuted();
-            } else if ((pressed & PSP_CTRL_CIRCLE) && !lobby.traySelected && !animator.isScoring() &&
+            } else if ((pressed & PSP_CTRL_CIRCLE) && !lobby.traySelected && !lobby.handMoveMode && !animator.isScoring() &&
                        game.phase() != GamePhase::GameOver && game.phase() != GamePhase::Victory) {
                 audio.play(Sfx::Button);
                 lobby.runInfo.open = true;
@@ -802,6 +802,10 @@ int main(int argc, char* argv[]) {
             if (focusZone != FocusZone::Jokers && focusZone != FocusZone::Consumables) {
                 lobby.traySelected = false;
                 lobby.trayMoved = false;
+            }
+            if (focusZone != FocusZone::Hand ||
+                (game.phase() != GamePhase::Playing && !(game.phase() == GamePhase::BoosterPack && game.packHasHand()))) {
+                lobby.handMoveMode = false;
             }
 
             const bool packTrayFocus = (game.phase() == GamePhase::BoosterPack &&
@@ -1001,6 +1005,23 @@ int main(int argc, char* argv[]) {
             } else if (game.phase() == GamePhase::Playing) {
                 if (focusZone == FocusZone::Jokers || focusZone == FocusZone::Consumables) {
                     handleTrayFocusInput(FocusZone::Hand);
+                } else if (lobby.handMoveMode) {
+                    if (moveLeft || (pressed & PSP_CTRL_LTRIGGER)) {
+                        if (game.moveHandCardLeft(cursorIdx)) {
+                            --cursorIdx;
+                            audio.play(Sfx::CardSlide);
+                        }
+                    }
+                    if (moveRight || (pressed & PSP_CTRL_RTRIGGER)) {
+                        if (game.moveHandCardRight(cursorIdx)) {
+                            ++cursorIdx;
+                            audio.play(Sfx::CardSlide);
+                        }
+                    }
+                    if (moveDown || moveUp || (pressed & (PSP_CTRL_CROSS | PSP_CTRL_CIRCLE))) {
+                        lobby.handMoveMode = false;
+                        audio.play(Sfx::CardSelect);
+                    }
                 } else {
                     if (moveLeft && activeCount > 0) {
                         cursorIdx = (cursorIdx + activeCount - 1) % activeCount;
@@ -1009,6 +1030,10 @@ int main(int argc, char* argv[]) {
                     if (moveRight && activeCount > 0) {
                         cursorIdx = (cursorIdx + 1) % activeCount;
                         audio.play(Sfx::Button);
+                    }
+                    if (moveDown && activeCount > 1) {
+                        lobby.handMoveMode = true;
+                        audio.play(Sfx::CardSelect);
                     }
                     if (moveUp) {
                         if (!game.consumables().empty()) {
@@ -1139,24 +1164,47 @@ int main(int argc, char* argv[]) {
                 } else if (packHandFocus) {
                     const int hCount = static_cast<int>(game.hand().size());
                     if (hCount > 0) cursorIdx = std::clamp(cursorIdx, 0, hCount - 1);
-                    if (moveLeft && hCount > 0) { cursorIdx = (cursorIdx + hCount - 1) % hCount; audio.play(Sfx::Button); }
-                    if (moveRight && hCount > 0) { cursorIdx = (cursorIdx + 1) % hCount; audio.play(Sfx::Button); }
-                    if (moveUp) {
-                        focusZone = FocusZone::Shop;
-                        cursorIdx = 0;
-                        audio.play(Sfx::Button);
-                    }
-                    if (pressed & PSP_CTRL_CROSS) {
-                        if (game.toggleSelectCard(cursorIdx)) audio.play(Sfx::CardSelect);
-                        else audio.play(Sfx::Cancel);
-                    }
-                    if (pressed & PSP_CTRL_TRIANGLE) {
-                        game.skipBoosterPack();
-                        audio.play(Sfx::Cancel);
-                        syncProfileAndSaveRun(true);
-                        focusZone = (game.phase() == GamePhase::Shop) ? FocusZone::ShopExtras
-                                  : (game.phase() == GamePhase::BoosterPack ? FocusZone::Shop : FocusZone::Hand);
-                        cursorIdx = 0;
+                    if (lobby.handMoveMode) {
+                        if (moveLeft || (pressed & PSP_CTRL_LTRIGGER)) {
+                            if (game.moveHandCardLeft(cursorIdx)) {
+                                --cursorIdx;
+                                audio.play(Sfx::CardSlide);
+                            }
+                        }
+                        if (moveRight || (pressed & PSP_CTRL_RTRIGGER)) {
+                            if (game.moveHandCardRight(cursorIdx)) {
+                                ++cursorIdx;
+                                audio.play(Sfx::CardSlide);
+                            }
+                        }
+                        if (moveDown || moveUp || (pressed & (PSP_CTRL_CROSS | PSP_CTRL_CIRCLE))) {
+                            lobby.handMoveMode = false;
+                            audio.play(Sfx::CardSelect);
+                        }
+                    } else {
+                        if (moveLeft && hCount > 0) { cursorIdx = (cursorIdx + hCount - 1) % hCount; audio.play(Sfx::Button); }
+                        if (moveRight && hCount > 0) { cursorIdx = (cursorIdx + 1) % hCount; audio.play(Sfx::Button); }
+                        if (moveDown && hCount > 1) {
+                            lobby.handMoveMode = true;
+                            audio.play(Sfx::CardSelect);
+                        }
+                        if (moveUp) {
+                            focusZone = FocusZone::Shop;
+                            cursorIdx = 0;
+                            audio.play(Sfx::Button);
+                        }
+                        if (pressed & PSP_CTRL_CROSS) {
+                            if (game.toggleSelectCard(cursorIdx)) audio.play(Sfx::CardSelect);
+                            else audio.play(Sfx::Cancel);
+                        }
+                        if (pressed & PSP_CTRL_TRIANGLE) {
+                            game.skipBoosterPack();
+                            audio.play(Sfx::Cancel);
+                            syncProfileAndSaveRun(true);
+                            focusZone = (game.phase() == GamePhase::Shop) ? FocusZone::ShopExtras
+                                      : (game.phase() == GamePhase::BoosterPack ? FocusZone::Shop : FocusZone::Hand);
+                            cursorIdx = 0;
+                        }
                     }
                 } else {
                     const int pCount = static_cast<int>(game.packChoices().size());
@@ -1282,6 +1330,20 @@ int main(int argc, char* argv[]) {
                                     audio.play(Sfx::Cancel);
                                 }
                             }
+                        }
+                    }
+                    if ((pressed & PSP_CTRL_RTRIGGER) && focusZone == FocusZone::Shop) {
+                        const bool validOffer = (cursorIdx >= 0 && cursorIdx < static_cast<int>(game.shopOffers().size()));
+                        const ShopOffer boughtOffer = validOffer ? game.shopOffers()[cursorIdx] : ShopOffer{};
+                        if (game.buyAndUseShopOffer(cursorIdx)) {
+                            if (validOffer && !game.isSeeded()) {
+                                lobby.profile.markConsumableDiscovered(boughtOffer.consumableId);
+                            }
+                            audio.play(Sfx::Tarot);
+                            animator.startConsumableUse(boughtOffer.consumableId, game.lastMessage());
+                            syncProfileAndSaveRun(true);
+                        } else {
+                            audio.play(Sfx::Cancel);
                         }
                     }
                     if (pressed & PSP_CTRL_TRIANGLE) {

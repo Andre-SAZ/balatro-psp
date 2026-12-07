@@ -502,6 +502,43 @@ int main() {
                 // Corrupted container rejected cleanly
                 assert(!SaveManager::decodeSlot("BAD!", outProf2, outGame2, outRunBlob2, hasRun2));
             }
+
+            // Verify manual hand card reordering (for Death "turn left into right") + Shop Buy & Use
+            {
+                GameState hg;
+                hg.startNewRun(1357u, DeckType::Red);
+                assert(hg.hand().size() >= 2);
+                const int id0 = hg.hand()[0].id;
+                const int id1 = hg.hand()[1].id;
+                assert(!hg.moveHandCardLeft(0));
+                assert(hg.moveHandCardRight(0));
+                assert(hg.hand()[0].id == id1 && hg.hand()[1].id == id0);
+                assert(hg.moveHandCardLeft(1));
+                assert(hg.hand()[0].id == id0 && hg.hand()[1].id == id1);
+
+                // Shop Buy & Use works for a Planet even when consumable slots are full
+                hg.enterShop();
+                assert(hg.addConsumable(ConsumableId::TheEmpress));
+                assert(hg.addConsumable(ConsumableId::TheEmpress));
+                int planetIdx = -1;
+                for (int i = 0; i < static_cast<int>(hg.shopOffers().size()); ++i) {
+                    const auto& o = hg.shopOffers()[i];
+                    if (!o.sold && o.type == ShopOffer::Type::Consumable &&
+                        getConsumableDef(o.consumableId).kind == ConsumableKind::Planet) {
+                        planetIdx = i;
+                        break;
+                    }
+                }
+                assert(planetIdx >= 0);
+                assert(hg.canBuyAndUseShopOffer(planetIdx));
+                const ConsumableId pid = hg.shopOffers()[planetIdx].consumableId;
+                const HandType ht = getConsumableDef(pid).targetHand;
+                const int lvBefore = hg.handLevels()[static_cast<size_t>(ht)].level;
+                assert(hg.buyAndUseShopOffer(planetIdx));
+                assert(hg.shopOffers()[planetIdx].sold);
+                assert(hg.handLevels()[static_cast<size_t>(ht)].level == lvBefore + 1);
+                assert(hg.consumables().size() == 2); // did not leak into consumables tray
+            }
         }
     }
 

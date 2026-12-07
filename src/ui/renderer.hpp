@@ -79,6 +79,8 @@ struct LobbyUIState {
     // Tray selection state (grab Joker/Consumable to move, use, or sell via side mini-menu)
     bool traySelected = false;
     bool trayMoved = false;
+    // Hand card reorder mode (DOWN grabs/drops focused card in hand for Death / card order)
+    bool handMoveMode = false;
 };
 
 constexpr int kCashOutMaxRows = 6;
@@ -129,12 +131,12 @@ private:
     void drawJokerAndConsumableTrays(const GameState& game, const UIAnimator& anim, FocusZone focusZone, int cursorIdx, bool traySelected);
     void drawTraySelectionPopup(const GameState& game, const UIAnimator& anim, FocusZone focusZone, int cursorIdx, const LobbyUIState& lobby);
     void drawScoringArea(const UIAnimator& anim);
-    void drawHandArea(const GameState& game, const UIAnimator& anim, FocusZone focusZone, int cursorIdx);
+    void drawHandArea(const GameState& game, const UIAnimator& anim, FocusZone focusZone, int cursorIdx, bool handMoveMode = false);
     void drawDeckPile(const GameState& game);
     void drawShopView(const GameState& game, const UIAnimator& anim, FocusZone focusZone, int cursorIdx);
-    void drawBoosterPackView(const GameState& game, const UIAnimator& anim, FocusZone focusZone, int cursorIdx);
+    void drawBoosterPackView(const GameState& game, const UIAnimator& anim, FocusZone focusZone, int cursorIdx, bool handMoveMode = false);
     void drawTooltipBar(const GameState& game, FocusZone focusZone, int cursorIdx);
-    void drawActionBar(const GameState& game, const UIAnimator& anim, FocusZone focusZone, const LobbyUIState& lobby);
+    void drawActionBar(const GameState& game, const UIAnimator& anim, FocusZone focusZone, int cursorIdx, const LobbyUIState& lobby);
     void drawModals(const GameState& game, const UIAnimator& anim, const LobbyUIState& lobby);
     void drawCashOut(const GameState& game, const UIAnimator& anim, const LobbyUIState& lobby);
     void drawEffectsOverlay(const UIAnimator& anim);

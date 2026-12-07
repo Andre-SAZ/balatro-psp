@@ -192,6 +192,8 @@ public:
     std::vector<Card> getSelectedCards() const;
 
     void sortHand(SortMode mode);
+    bool moveHandCardLeft(int handIndex);
+    bool moveHandCardRight(int handIndex);
 
     HandEvaluation previewSelectedHand() const;
     ScoreBreakdown previewSelectedScore() const;
@@ -206,6 +208,8 @@ public:
 
     // Shop, Voucher, Booster Pack, Joker, and Consumable actions
     bool buyShopOffer(int offerIdx);
+    bool canBuyAndUseShopOffer(int offerIdx) const;
+    bool buyAndUseShopOffer(int offerIdx);
     bool buyShopVoucher();
     bool buyBoosterPack(int packIdx);
     bool pickPackChoice(int choiceIdx);
@@ -217,6 +221,7 @@ public:
     bool sellConsumable(int consIdx);
     bool moveConsumableLeft(int consIdx);
     bool moveConsumableRight(int consIdx);
+    bool canUseConsumableId(ConsumableId id) const;
     bool canUseConsumable(int consIdx) const;
     bool useConsumable(int consIdx);
 

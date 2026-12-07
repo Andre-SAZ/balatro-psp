@@ -273,7 +273,7 @@ void GameRenderer::drawMainMenu(const UIAnimator& anim, const LobbyUIState& lobb
     const int aceBob = static_cast<int>(std::sin(t * 2.5f + 0.8f) * 2.5f);
 
     // Top-right version badge (authentic Balatro style)
-    assets_.drawText("v1.3-PSP", kScreenWidth - 34, 8, {230, 232, 236, 220}, FontSize::Tiny, true);
+    assets_.drawText("v1.3.1-PSP", kScreenWidth - 38, 8, {230, 232, 236, 220}, FontSize::Tiny, true);
 
     // Balatro Logo centered large + Ace of Spades right in the center of the "A"
     if (SDL_Texture* logo = assets_.logo()) {
@@ -1766,30 +1766,70 @@ void GameRenderer::drawScoringArea(const UIAnimator& anim) {
     }
 }
 
-void GameRenderer::drawHandArea(const GameState& game, const UIAnimator& anim, FocusZone focusZone, int cursorIdx) {
-    const SDL_Color hBorder = (focusZone == FocusZone::Hand) ? SDL_Color{76, 156, 114, 220} : SDL_Color{42, 106, 78, 180};
+void GameRenderer::drawHandArea(const GameState& game, const UIAnimator& anim, FocusZone focusZone, int cursorIdx, bool handMoveMode) {
+    const SDL_Color hBorder = (focusZone == FocusZone::Hand)
+                                  ? (handMoveMode ? SDL_Color{110, 224, 255, 255} : SDL_Color{76, 156, 114, 220})
+                                  : SDL_Color{42, 106, 78, 180};
     drawPanel(128, 166, 296, 76, {16, 56, 40, 140}, hBorder);
 
     const auto& hand = game.hand();
     const bool showFocus = (game.phase() == GamePhase::Playing && focusZone == FocusZone::Hand && !anim.isScoring());
 
     const bool ceruleanBell = (game.blindInfo().bossEffect == BossEffect::CeruleanBell);
+    const bool deathPreview = (game.phase() == GamePhase::Playing &&
+                               focusZone == FocusZone::Consumables &&
+                               cursorIdx >= 0 && cursorIdx < static_cast<int>(game.consumables().size()) &&
+                               game.consumables()[cursorIdx] == ConsumableId::Death &&
+                               game.selectedCount() == 2);
+    int deathLeftIdx = -1, deathRightIdx = -1;
+    if (deathPreview) {
+        for (int i = 0; i < static_cast<int>(hand.size()); ++i) {
+            if (hand[i].selected) {
+                if (deathLeftIdx < 0) deathLeftIdx = i;
+                else { deathRightIdx = i; break; }
+            }
+        }
+    }
     Edition handFocusEd = Edition::Base;
     int handFocusEdX = 0, handFocusEdY = 0;
+    int moveCardX = -1, moveCardY = -1;
     for (int i = 0; i < static_cast<int>(hand.size()); ++i) {
         const Card& c = hand[i];
         if (anim.isCardHidden(c.id)) continue;
         const CardVisual* v = anim.getHandVisual(c.id);
         const int popLift = v ? static_cast<int>(v->pop * 12.0f) : 0;
-        const bool heldGlow = v && (v->pop > 0.20f);
+        const bool isMovingThis = (showFocus && handMoveMode && i == cursorIdx);
+        const bool heldGlow = (v && (v->pop > 0.20f)) || isMovingThis;
         int cx = v ? static_cast<int>(v->x) : (136 + i * 36);
-        int cy = (v ? static_cast<int>(v->y) : 186) - popLift;
+        int cy = (v ? static_cast<int>(v->y) : 186) - popLift - (isMovingThis ? 6 : 0);
         const bool locked = ceruleanBell && (c.id == game.forcedSelectedCardId());
         drawCard(c, cx, cy, showFocus && i == cursorIdx, false, heldGlow, game.deckType(), locked);
+        if (deathPreview && (i == deathLeftIdx || i == deathRightIdx)) {
+            const bool isLeft = (i == deathLeftIdx);
+            drawPanel(cx - 2, cy - 11, kCardW + 4, 11,
+                      isLeft ? SDL_Color{186, 46, 56, 245} : SDL_Color{34, 140, 82, 245},
+                      isLeft ? SDL_Color{255, 168, 160, 255} : SDL_Color{140, 242, 180, 255});
+            assets_.drawText(isLeft ? "<-COPY" : "KEEP", cx + kCardW / 2, cy - 10, kColWhite, FontSize::Micro, true, false);
+        }
+        if (isMovingThis) {
+            moveCardX = cx;
+            moveCardY = cy;
+        }
         if (showFocus && i == cursorIdx && !c.faceDown && c.edition != Edition::Base) {
             handFocusEd = c.edition;
             handFocusEdX = cx;
             handFocusEdY = cy;
+        }
+    }
+    if (moveCardX >= 0) {
+        SDL_Rect g{moveCardX - 2, moveCardY - 2, kCardW + 4, kCardH + 4};
+        SDL_SetRenderDrawColor(r_, 110, 224, 255, 255);
+        SDL_RenderDrawRect(r_, &g);
+        if (cursorIdx > 0) {
+            assets_.drawText("<", moveCardX - 7, moveCardY + 18, kColGold, FontSize::Small, true);
+        }
+        if (cursorIdx + 1 < static_cast<int>(hand.size())) {
+            assets_.drawText(">", moveCardX + kCardW + 7, moveCardY + 18, kColGold, FontSize::Small, true);
         }
     }
     if (handFocusEd != Edition::Base) {
@@ -1843,9 +1883,17 @@ void GameRenderer::drawHandArea(const GameState& game, const UIAnimator& anim, F
         }
     }
 
-    if (game.phase() == GamePhase::Playing && !anim.isScoring() && game.selectedCount() > 0) {
-        assets_.drawText("Selected: " + std::to_string(game.selectedCount()) + "/5",
-                         276, 152, kColGold, FontSize::Tiny, true);
+    if (game.phase() == GamePhase::Playing && !anim.isScoring()) {
+        if (showFocus && handMoveMode) {
+            assets_.drawText("MOVE CARD: L/R Move  |  DOWN/CROSS Place",
+                             276, 152, {110, 224, 255, 255}, FontSize::Tiny, true);
+        } else if (game.selectedCount() > 0) {
+            assets_.drawText("Selected: " + std::to_string(game.selectedCount()) + "/5  |  DOWN: Move Card",
+                             276, 152, kColGold, FontSize::Tiny, true);
+        } else if (showFocus && hand.size() > 1) {
+            assets_.drawText("CROSS: Select  |  DOWN: Move Card",
+                             276, 152, kColMuted, FontSize::Micro, true);
+        }
     }
 }
 
@@ -1909,6 +1957,10 @@ void GameRenderer::drawShopView(const GameState& game, const UIAnimator& anim, F
                 }
             } else {
                 drawConsumableSprite(offer.consumableId, sx, sy - hoverBob, focused);
+                if (focused && game.canBuyAndUseShopOffer(i)) {
+                    drawPanel(sx - 4, sy + kCardH - 9 - hoverBob, kCardW + 8, 11, {206, 56, 48, 245}, kColGold);
+                    assets_.drawText("R:USE", sx + kCardW / 2, sy + kCardH - 8 - hoverBob, kColWhite, FontSize::Micro, true, false);
+                }
             }
         }
     }
@@ -1966,7 +2018,7 @@ void GameRenderer::drawShopView(const GameState& game, const UIAnimator& anim, F
     drawTooltipBar(game, focusZone, cursorIdx);
 }
 
-void GameRenderer::drawBoosterPackView(const GameState& game, const UIAnimator& anim, FocusZone focusZone, int trayCursor) {
+void GameRenderer::drawBoosterPackView(const GameState& game, const UIAnimator& anim, FocusZone focusZone, int trayCursor, bool handMoveMode) {
     const bool trayFocus = (focusZone == FocusZone::Jokers || focusZone == FocusZone::Consumables);
     const bool handFocus = (focusZone == FocusZone::Hand && game.packHasHand());
     const int cursorIdx = (trayFocus || handFocus) ? -1 : trayCursor;
@@ -2006,10 +2058,11 @@ void GameRenderer::drawBoosterPackView(const GameState& game, const UIAnimator& 
                      300 + shx, 74 + shy, kColGold, FontSize::Small, true);
     if (hasHand) {
         const char* hint = handFocus
-            ? "CROSS: Select card  |  UP: Back to Pack  |  L/R: Browse hand"
+            ? (handMoveMode ? "MOVE CARD: L/R Move  |  DOWN/CROSS: Place"
+                            : "CROSS: Select  |  DOWN: Move Card  |  UP: Back to Pack")
             : (trayFocus ? "DOWN: Back to Pack"
                          : "DOWN: Select Hand cards  |  CROSS: Use Pack card  |  UP: Trays");
-        assets_.drawText(hint, 300 + shx, 87 + shy, kColMuted, FontSize::Micro, true);
+        assets_.drawText(hint, 300 + shx, 87 + shy, handMoveMode ? SDL_Color{110, 224, 255, 255} : kColMuted, FontSize::Micro, true);
     } else if (!game.jokers().empty() || !game.consumables().empty()) {
         assets_.drawText(trayFocus ? "DOWN: Back to pack  |  CROSS: Select card to Move / Use / Sell"
                                    : "UP: Manage Jokers / Items (move, use, or sell)",
@@ -2071,6 +2124,24 @@ void GameRenderer::drawBoosterPackView(const GameState& game, const UIAnimator& 
     if (hasHand) {
         const auto& hand = game.hand();
         const int hn = static_cast<int>(hand.size());
+        const bool packDeathPreview =
+            (game.selectedCount() == 2) &&
+            ((!trayFocus && !handFocus && cursorIdx >= 0 && cursorIdx < n &&
+              !choices[cursorIdx].picked &&
+              choices[cursorIdx].kind == PackChoice::Kind::Consumable &&
+              choices[cursorIdx].consumableId == ConsumableId::Death) ||
+             (focusZone == FocusZone::Consumables && trayCursor >= 0 &&
+              trayCursor < static_cast<int>(game.consumables().size()) &&
+              game.consumables()[trayCursor] == ConsumableId::Death));
+        int dLeft = -1, dRight = -1;
+        if (packDeathPreview) {
+            for (int i = 0; i < hn; ++i) {
+                if (hand[i].selected) {
+                    if (dLeft < 0) dLeft = i;
+                    else { dRight = i; break; }
+                }
+            }
+        }
         const int hAreaW = 320;
         const int hSpacing = hn > 1 ? std::min(38, (hAreaW - kCardW) / (hn - 1)) : 0;
         const int hTotalW = (hn - 1) * hSpacing + kCardW;
@@ -2079,8 +2150,25 @@ void GameRenderer::drawBoosterPackView(const GameState& game, const UIAnimator& 
         for (int i = 0; i < hn; ++i) {
             const Card& hc = hand[i];
             const bool hFoc = (handFocus && i == trayCursor);
-            const int lift = (hc.selected ? 12 : 0) + (hFoc ? 4 : 0);
-            drawCard(hc, hStartX + i * hSpacing, hBaseY - lift, hFoc, false, false, game.deckType(), false);
+            const bool isMoving = (hFoc && handMoveMode);
+            const int lift = (hc.selected ? 12 : 0) + (hFoc ? 4 : 0) + (isMoving ? 4 : 0);
+            const int hx = hStartX + i * hSpacing;
+            const int hy = hBaseY - lift;
+            drawCard(hc, hx, hy, hFoc, false, isMoving, game.deckType(), false);
+            if (packDeathPreview && (i == dLeft || i == dRight)) {
+                const bool isLeft = (i == dLeft);
+                drawPanel(hx - 2, hy - 11, kCardW + 4, 11,
+                          isLeft ? SDL_Color{186, 46, 56, 245} : SDL_Color{34, 140, 82, 245},
+                          isLeft ? SDL_Color{255, 168, 160, 255} : SDL_Color{140, 242, 180, 255});
+                assets_.drawText(isLeft ? "<-COPY" : "KEEP", hx + kCardW / 2, hy - 10, kColWhite, FontSize::Micro, true, false);
+            }
+            if (isMoving) {
+                SDL_Rect g{hx - 2, hy - 2, kCardW + 4, kCardH + 4};
+                SDL_SetRenderDrawColor(r_, 110, 224, 255, 255);
+                SDL_RenderDrawRect(r_, &g);
+                if (i > 0) assets_.drawText("<", hx - 7, hy + 18, kColGold, FontSize::Small, true);
+                if (i + 1 < hn) assets_.drawText(">", hx + kCardW + 7, hy + 18, kColGold, FontSize::Small, true);
+            }
         }
     }
 
@@ -2231,9 +2319,20 @@ void GameRenderer::drawTooltipBar(const GameState& game, FocusZone focusZone, in
 }
 
 void GameRenderer::drawActionBar(const GameState& game, const UIAnimator& anim,
-                                 FocusZone focusZone, const LobbyUIState& lobby) {
+                                 FocusZone focusZone, int cursorIdx, const LobbyUIState& lobby) {
     const bool busy = anim.isScoring();
     if (game.phase() == GamePhase::RoundWon && !busy) {
+        return;
+    }
+
+    if (lobby.handMoveMode && !busy &&
+        (game.phase() == GamePhase::Playing || (game.phase() == GamePhase::BoosterPack && game.packHasHand()))) {
+        drawIconButton(128, 248, 130, 20, {34, 96, 174, 255}, {126, 194, 255, 255},
+                       BtnIcon::Left, "MOVE CARD", kColWhite, FontSize::Tiny);
+        drawIconButton(264, 248, 120, 20, {184, 128, 34, 255}, kColGold,
+                       BtnIcon::Cross, "PLACE CARD", kColWhite, FontSize::Tiny);
+        drawIconButton(390, 248, 82, 20, {52, 60, 72, 235}, kColBorder,
+                       BtnIcon::Down, "DONE", kColWhite, FontSize::Tiny);
         return;
     }
 
@@ -2278,23 +2377,37 @@ void GameRenderer::drawActionBar(const GameState& game, const UIAnimator& anim,
     }
 
     if (game.phase() == GamePhase::Shop) {
-        drawIconButton(128, 248, 88, 20, {30, 108, 210, 255}, {126, 194, 255, 255},
-                       BtnIcon::Square, "NEXT", kColWhite, FontSize::Tiny);
-
         const bool canReroll = (game.money() - game.rerollCost() >= game.minAllowedMoney());
         const bool inShopZone = (focusZone == FocusZone::Shop || focusZone == FocusZone::ShopExtras);
-        drawIconButton(220, 248, 96, 20,
-                       canReroll ? SDL_Color{46, 134, 72, 255} : SDL_Color{38, 44, 52, 210},
-                       canReroll ? kColGreen : kColBorder,
-                       BtnIcon::Triangle,
-                       inShopZone ? ("REROLL $" + std::to_string(game.rerollCost())) : "SELL",
-                       canReroll || !inShopZone ? kColWhite : kColMuted, FontSize::Tiny);
-
-        drawIconButton(320, 248, 74, 20, {184, 128, 34, 255}, kColGold,
-                       BtnIcon::Cross, inShopZone ? "BUY" : "USE", kColWhite, FontSize::Tiny);
-
-        drawIconButton(398, 248, 74, 20, {28, 34, 42, 220}, kColBorder,
-                       BtnIcon::Circle, "INFO", kColGold, FontSize::Tiny);
+        const bool canBuyUse = (focusZone == FocusZone::Shop && game.canBuyAndUseShopOffer(cursorIdx));
+        if (canBuyUse) {
+            drawIconButton(128, 248, 66, 20, {30, 108, 210, 255}, {126, 194, 255, 255},
+                           BtnIcon::Square, "NEXT", kColWhite, FontSize::Tiny);
+            drawIconButton(197, 248, 80, 20,
+                           canReroll ? SDL_Color{46, 134, 72, 255} : SDL_Color{38, 44, 52, 210},
+                           canReroll ? kColGreen : kColBorder,
+                           BtnIcon::Triangle, "ROLL $" + std::to_string(game.rerollCost()),
+                           canReroll ? kColWhite : kColMuted, FontSize::Tiny);
+            drawIconButton(280, 248, 54, 20, {184, 128, 34, 255}, kColGold,
+                           BtnIcon::Cross, "BUY", kColWhite, FontSize::Tiny);
+            drawIconButton(337, 248, 82, 20, {214, 62, 50, 255}, {255, 168, 120, 255},
+                           BtnIcon::R1, "BUY&USE", kColWhite, FontSize::Tiny);
+            drawIconButton(422, 248, 50, 20, {28, 34, 42, 220}, kColBorder,
+                           BtnIcon::Circle, "INFO", kColGold, FontSize::Tiny);
+        } else {
+            drawIconButton(128, 248, 88, 20, {30, 108, 210, 255}, {126, 194, 255, 255},
+                           BtnIcon::Square, "NEXT", kColWhite, FontSize::Tiny);
+            drawIconButton(220, 248, 96, 20,
+                           canReroll ? SDL_Color{46, 134, 72, 255} : SDL_Color{38, 44, 52, 210},
+                           canReroll ? kColGreen : kColBorder,
+                           BtnIcon::Triangle,
+                           inShopZone ? ("REROLL $" + std::to_string(game.rerollCost())) : "SELL",
+                           canReroll || !inShopZone ? kColWhite : kColMuted, FontSize::Tiny);
+            drawIconButton(320, 248, 74, 20, {184, 128, 34, 255}, kColGold,
+                           BtnIcon::Cross, inShopZone ? "BUY" : "USE", kColWhite, FontSize::Tiny);
+            drawIconButton(398, 248, 74, 20, {28, 34, 42, 220}, kColBorder,
+                           BtnIcon::Circle, "INFO", kColGold, FontSize::Tiny);
+        }
         return;
     }
 
@@ -2910,9 +3023,9 @@ void GameRenderer::renderScene(const GameState& game, const UIAnimator& anim,
     if (game.phase() == GamePhase::Shop) {
         drawShopView(game, anim, focusZone, cursorIdx);
     } else if (game.phase() == GamePhase::BoosterPack) {
-        drawBoosterPackView(game, anim, focusZone, cursorIdx);
+        drawBoosterPackView(game, anim, focusZone, cursorIdx, lobby.handMoveMode);
     } else {
-        drawHandArea(game, anim, focusZone, cursorIdx);
+        drawHandArea(game, anim, focusZone, cursorIdx, lobby.handMoveMode);
         drawDeckPile(game);
         drawScoringArea(anim);
         if (!anim.isScoring() && game.phase() == GamePhase::Playing &&
@@ -2922,7 +3035,7 @@ void GameRenderer::renderScene(const GameState& game, const UIAnimator& anim,
     }
 
     drawTraySelectionPopup(game, anim, focusZone, cursorIdx, lobby);
-    drawActionBar(game, anim, focusZone, lobby);
+    drawActionBar(game, anim, focusZone, cursorIdx, lobby);
     drawModals(game, anim, lobby);
     drawEffectsOverlay(anim);
     if (lobby.runInfo.open) {

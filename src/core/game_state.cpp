@@ -1508,6 +1508,20 @@ void GameState::sortHand(SortMode mode) {
     }
 }
 
+bool GameState::moveHandCardLeft(int handIndex) {
+    if (phase_ != GamePhase::Playing && !packHasHand()) return false;
+    if (handIndex <= 0 || handIndex >= static_cast<int>(hand_.size())) return false;
+    std::swap(hand_[handIndex], hand_[handIndex - 1]);
+    return true;
+}
+
+bool GameState::moveHandCardRight(int handIndex) {
+    if (phase_ != GamePhase::Playing && !packHasHand()) return false;
+    if (handIndex < 0 || handIndex + 1 >= static_cast<int>(hand_.size())) return false;
+    std::swap(hand_[handIndex], hand_[handIndex + 1]);
+    return true;
+}
+
 HandEvaluation GameState::previewSelectedHand() const {
     return evaluateHand(getSelectedCards(), extractHandEvalRules(jokers_, disabledJokerIndex_));
 }
@@ -3287,6 +3301,49 @@ bool GameState::buyShopOffer(int offerIdx) {
     }
 }
 
+bool GameState::canBuyAndUseShopOffer(int offerIdx) const {
+    if (phase_ != GamePhase::Shop) return false;
+    if (offerIdx < 0 || offerIdx >= static_cast<int>(shopOffers_.size())) return false;
+    const ShopOffer& offer = shopOffers_[offerIdx];
+    if (offer.sold || offer.type != ShopOffer::Type::Consumable) return false;
+    if (money_ - offer.price < minAllowedMoney()) return false;
+    return canUseConsumableId(offer.consumableId);
+}
+
+bool GameState::buyAndUseShopOffer(int offerIdx) {
+    if (phase_ != GamePhase::Shop) return false;
+    if (offerIdx < 0 || offerIdx >= static_cast<int>(shopOffers_.size())) return false;
+    ShopOffer& offer = shopOffers_[offerIdx];
+    if (offer.sold || offer.type != ShopOffer::Type::Consumable) return false;
+    if (money_ - offer.price < minAllowedMoney()) {
+        lastMessage_ = "Not enough money!";
+        return false;
+    }
+    if (!canUseConsumableId(offer.consumableId)) {
+        lastMessage_ = "Cannot use this card right now!";
+        return false;
+    }
+
+    const int price = offer.price;
+    const ConsumableId cid = offer.consumableId;
+    money_ -= price;
+    pushConsumable(cid, false);
+    const int tmpIdx = static_cast<int>(consumables_.size()) - 1;
+    if (!useConsumable(tmpIdx)) {
+        eraseConsumableAt(tmpIdx);
+        money_ += price;
+        return false;
+    }
+
+    offer.sold = true;
+    if (challenge_ == ChallengeId::Inflation) {
+        ++inflationExtraCost_;
+        for (auto& o : shopOffers_) if (!o.sold && o.price > 0) o.price += 1;
+        for (auto& p : shopPacks_) if (!p.sold && p.price > 0) p.price += 1;
+    }
+    return true;
+}
+
 bool GameState::rerollShop() {
     if (phase_ != GamePhase::Shop) return false;
     if (freeRerollsLeft_ > 0) {
@@ -3411,9 +3468,7 @@ bool GameState::moveConsumableRight(int consIdx) {
     return true;
 }
 
-bool GameState::canUseConsumable(int consIdx) const {
-    if (consIdx < 0 || consIdx >= static_cast<int>(consumables_.size())) return false;
-    const ConsumableId id = consumables_[consIdx];
+bool GameState::canUseConsumableId(ConsumableId id) const {
     const ConsumableDef& def = getConsumableDef(id);
 
     if (def.kind == ConsumableKind::Planet) return true;
@@ -3458,6 +3513,11 @@ bool GameState::canUseConsumable(int consIdx) const {
     const int sel = selectedCount();
     if (id == ConsumableId::Death) return sel == 2;
     return sel >= 1 && sel <= def.maxSelect;
+}
+
+bool GameState::canUseConsumable(int consIdx) const {
+    if (consIdx < 0 || consIdx >= static_cast<int>(consumables_.size())) return false;
+    return canUseConsumableId(consumables_[consIdx]);
 }
 
 bool GameState::useConsumable(int consIdx) {

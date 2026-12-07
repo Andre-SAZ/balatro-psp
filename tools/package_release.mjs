@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
-const version = process.argv[2] || 'v1.3';
+const version = process.argv[2] || 'v1.3.1';
 const rootDir = process.cwd();
 const buildDir = path.join(rootDir, 'build');
 const ebootPath = path.join(buildDir, 'EBOOT.PBP');
