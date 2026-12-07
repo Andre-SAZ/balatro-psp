@@ -1,4 +1,5 @@
 #include "core/game_state.hpp"
+#include "core/localization.hpp"
 #include "core/ra_state.hpp"
 #include "core/save_manager.hpp"
 #include "platform/native_save.hpp"
@@ -144,6 +145,7 @@ int main(int argc, char* argv[]) {
 
     LobbyUIState lobby{};
     lobby.profileSlot = 0;
+    lobby.profile.language = static_cast<uint8_t>(Localization::detectSystemLanguage());
 
     auto showToast = [&](const std::string& msg, float seconds = 2.6f) {
         lobby.toast = msg;
@@ -159,6 +161,8 @@ int main(int argc, char* argv[]) {
         lobby.pause.musicVolume = audio.musicVolume();
         lobby.pause.sfxVolume = audio.sfxVolume();
         lobby.pause.muted = audio.isMuted();
+        Localization::instance().setLanguage(static_cast<Language>(lobby.profile.language));
+        assets.clearTextCache();
     };
 
     // One-time import of legacy pre-v1.3 saves from local save/ folder
@@ -168,7 +172,11 @@ int main(int argc, char* argv[]) {
         const int legSlot = legacySaveMgr.loadActiveSlot();
         legacySaveMgr.setActiveSlot(legSlot);
         if (legacySaveMgr.hasProfileInSlot(legSlot) || legacySaveMgr.hasRunSave()) {
+            const uint8_t detectedLang = lobby.profile.language;
             legacySaveMgr.loadProfile(lobby.profile);
+            if (lobby.profile.language == 0 && detectedLang != 0) {
+                lobby.profile.language = detectedLang;
+            }
             GameState tmpRun;
             if (legacySaveMgr.loadRun(tmpRun)) {
                 pendingImportedRunBlob = SaveManager::encodeRun(tmpRun);
@@ -176,10 +184,12 @@ int main(int argc, char* argv[]) {
             lobby.profileSlot = std::clamp(legSlot, 0, kNativeSlotCount - 1);
             legacyImported = true;
             lobby.unsaved = true;
-            showToast("Legacy save imported! Use SAVE to store in PSP/SAVEDATA", 4.0f);
         }
     }
     applyActiveProfileSettings();
+    if (legacyImported) {
+        showToast(tr("ui.toast_legacy_imported", "Legacy save imported! Use SAVE to store in PSP/SAVEDATA"), 4.0f);
+    }
 
     // Update profile stats/discoveries in memory only (no autosave to disk!)
     auto syncProfileAndSaveRun = [&](bool /*saveMidRun*/) {
@@ -265,13 +275,13 @@ int main(int argc, char* argv[]) {
             }
             lobby.pause.open = false;
             audio.play(Sfx::Tarot);
-            showToast("Saved to Slot P" + std::to_string(lobby.profileSlot + 1) + "!");
+            showToast(std::string(tr("ui.toast_saved", "Saved to Slot")) + " P" + std::to_string(lobby.profileSlot + 1) + "!");
         } else if (res == NativeSaveResult::Cancelled) {
             audio.play(Sfx::Cancel);
-            showToast("Save cancelled");
+            showToast(tr("ui.toast_save_cancelled", "Save cancelled"));
         } else {
             audio.play(Sfx::Cancel);
-            showToast("Save failed!");
+            showToast(tr("ui.toast_save_failed", "Save failed!"));
         }
     };
 
@@ -303,22 +313,22 @@ int main(int argc, char* argv[]) {
                     cursorIdx = 0;
                     playedWinSfx = (game.phase() == GamePhase::RoundWon || game.phase() == GamePhase::Victory);
                     recordedAnte8Win = (game.phase() == GamePhase::Victory || game.endlessMode());
-                    showToast("Loaded Slot P" + std::to_string(lobby.profileSlot + 1) + "!");
+                    showToast(std::string(tr("ui.toast_loaded", "Loaded Slot")) + " P" + std::to_string(lobby.profileSlot + 1) + "!");
                 } else {
                     game.setPhase(GamePhase::MainMenu);
                     lobby.menuCursor = 0;
-                    showToast("Profile Loaded (Slot P" + std::to_string(lobby.profileSlot + 1) + ")");
+                    showToast(std::string(tr("ui.toast_profile_loaded", "Profile Loaded")) + " (P" + std::to_string(lobby.profileSlot + 1) + ")");
                 }
                 audio.play(Sfx::Tarot);
             } else {
                 audio.play(Sfx::Cancel);
-                showToast("Corrupted save data!");
+                showToast(tr("ui.toast_corrupted", "Corrupted save data!"));
             }
         } else if (res == NativeSaveResult::Cancelled) {
             audio.play(Sfx::Cancel);
         } else {
             audio.play(Sfx::Cancel);
-            showToast("No save found / Load failed");
+            showToast(tr("ui.toast_load_failed", "No save found / Load failed"));
         }
     };
 
@@ -478,7 +488,7 @@ int main(int argc, char* argv[]) {
             }
         } else if (phase == GamePhase::MainMenu) {
             if (lobby.optionsOpen) {
-                constexpr int kOptRows = 7;
+                constexpr int kOptRows = 8;
                 static constexpr float kSpeedMults[3] = {1.0f, 2.0f, 4.0f};
                 if (pressed & (PSP_CTRL_CIRCLE | PSP_CTRL_START)) {
                     audio.play(Sfx::Cancel);
@@ -522,6 +532,14 @@ int main(int argc, char* argv[]) {
                         lobby.unsaved = true;
                         audio.play(Sfx::CardSelect);
                     } else if (lobby.optionsCursor == 4) {
+                        const int langCount = static_cast<int>(Language::Count);
+                        const int nextLang = (static_cast<int>(lobby.profile.language) + langCount + dir) % langCount;
+                        lobby.profile.language = static_cast<uint8_t>(nextLang);
+                        Localization::instance().setLanguage(static_cast<Language>(nextLang));
+                        assets.clearTextCache();
+                        lobby.unsaved = true;
+                        audio.play(Sfx::CardSelect);
+                    } else if (lobby.optionsCursor == 5) {
                         toggleUnlockAllWithGuard();
                     }
                 } else if (pressed & PSP_CTRL_CROSS) {
@@ -550,26 +568,36 @@ int main(int argc, char* argv[]) {
                         lobby.unsaved = true;
                         audio.play(Sfx::CardSelect);
                     } else if (lobby.optionsCursor == 4) {
-                        toggleUnlockAllWithGuard();
+                        const int langCount = static_cast<int>(Language::Count);
+                        const int nextLang = (static_cast<int>(lobby.profile.language) + 1) % langCount;
+                        lobby.profile.language = static_cast<uint8_t>(nextLang);
+                        Localization::instance().setLanguage(static_cast<Language>(nextLang));
+                        assets.clearTextCache();
+                        lobby.unsaved = true;
+                        audio.play(Sfx::CardSelect);
                     } else if (lobby.optionsCursor == 5) {
+                        toggleUnlockAllWithGuard();
+                    } else if (lobby.optionsCursor == 6) {
                         if (!lobby.confirmResetProfile) {
                             lobby.confirmResetProfile = true;
                             audio.play(Sfx::Cancel);
                         } else {
                             const bool keepHC = lobby.profile.highContrastCards;
+                            const uint8_t keepLang = lobby.profile.language;
                             lobby.profile = ProfileData{};
                             lobby.profile.speedLevel = static_cast<uint8_t>(lobby.pause.speedLevel);
                             lobby.profile.musicVolume = static_cast<uint8_t>(audio.musicVolume());
                             lobby.profile.sfxVolume = static_cast<uint8_t>(audio.sfxVolume());
                             lobby.profile.highContrastCards = keepHC;
+                            lobby.profile.language = keepLang;
                             pendingImportedRunBlob.clear();
                             lobby.unsaved = true;
                             lobby.confirmResetProfile = false;
                             lobby.confirmUnlockAll = false;
                             audio.play(Sfx::Tarot);
-                            showToast("Profile reset in memory (use SAVE to overwrite slot)");
+                            showToast(tr("ui.toast_profile_reset", "Profile reset in memory (use SAVE to overwrite slot)"));
                         }
-                    } else if (lobby.optionsCursor == 6) {
+                    } else if (lobby.optionsCursor == 7) {
                         lobby.optionsOpen = false;
                         lobby.confirmResetProfile = false;
                         lobby.confirmUnlockAll = false;

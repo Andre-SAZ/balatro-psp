@@ -21,6 +21,7 @@ add_executable(${PROJECT_NAME}
     src/core/poker_hand.cpp
     src/core/blind.cpp
     src/core/game_state.cpp
+    src/core/localization.cpp
     src/core/save_manager.cpp
     src/platform/native_save.cpp
     src/ui/assets.cpp

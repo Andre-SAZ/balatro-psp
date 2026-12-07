@@ -3,6 +3,7 @@
 #include "../src/core/consumable.hpp"
 #include "../src/core/game_state.hpp"
 #include "../src/core/joker.hpp"
+#include "../src/core/localization.hpp"
 #include "../src/core/poker_hand.hpp"
 #include "../src/core/ra_state.hpp"
 #include "../src/core/save_manager.hpp"
@@ -539,9 +540,42 @@ int main() {
                 assert(hg.handLevels()[static_cast<size_t>(ht)].level == lvBefore + 1);
                 assert(hg.consumables().size() == 2); // did not leak into consumables tray
             }
+
+            // Verify multi-language localization (PT-BR, ES, EN fallback) + profile.language persistence
+            {
+                auto& loc = Localization::instance();
+                loc.setLanguage(Language::PortugueseBR);
+                assert(loc.language() == Language::PortugueseBR);
+                assert(loc.loadedEntryCount() >= 800);
+                assert(std::string(trIdx("joker", 0, "name", "Joker")) == "Coringa");
+                assert(std::string(tr("ui.options", "OPTIONS")) == "OP\xC3\x87\xC3\x95""ES");
+                assert(std::string(tr("ui.nonexistent_key_xyz", "FallbackEN")) == "FallbackEN");
+
+                loc.setLanguage(Language::Spanish);
+                assert(loc.language() == Language::Spanish);
+                assert(loc.loadedEntryCount() >= 800);
+                assert(std::string(trIdx("joker", 0, "name", "Joker")) == "Comod\xC3\xADn");
+                assert(std::string(tr("ui.options", "OPTIONS")) == "OPC.");
+                assert(std::string(tr("ui.collection", "COLLECTION")) == "COLECCI\xC3\x93N");
+
+                loc.setLanguage(Language::English);
+                assert(loc.language() == Language::English);
+                assert(loc.loadedEntryCount() == 0);
+                assert(std::string(trIdx("joker", 0, "name", "Joker")) == "Joker");
+
+                ProfileData lp{};
+                lp.language = static_cast<uint8_t>(Language::PortugueseBR);
+                const std::string blob = SaveManager::encodeSlot(lp, "");
+                ProfileData lpOut{};
+                GameState dummyGame;
+                std::string dummyRun;
+                bool hasRun = false;
+                assert(SaveManager::decodeSlot(blob, lpOut, dummyGame, dummyRun, hasRun));
+                assert(lpOut.language == static_cast<uint8_t>(Language::PortugueseBR));
+            }
         }
     }
 
-    std::cout << "ALL CORE + JOKER + CONSUMABLE + SHOP + SAVE + 20 CHALLENGES + RA TESTS PASSED!" << std::endl;
+    std::cout << "ALL CORE + JOKER + CONSUMABLE + SHOP + SAVE + I18N + 20 CHALLENGES + RA TESTS PASSED!" << std::endl;
     return 0;
 }

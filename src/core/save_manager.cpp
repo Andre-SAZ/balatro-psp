@@ -12,7 +12,7 @@ namespace {
 
 constexpr uint32_t kProfileMagic = 0x504C5442u; // "BTLP"
 constexpr uint32_t kRunMagic = 0x524C5442u;     // "BTLR"
-constexpr uint32_t kProfileSaveVersion = 9u;
+constexpr uint32_t kProfileSaveVersion = 10u;
 constexpr uint32_t kRunSaveVersion = 10u;
 
 template <typename T>
@@ -145,6 +145,7 @@ static void writeProfileStream(std::ostream& out, const ProfileData& profile) {
     writePod(out, profile.completedChallengesMask);
     writePod(out, static_cast<uint8_t>((profile.unlockAll || profile.unlockAllUsed) ? 1 : 0));
     writePod(out, static_cast<uint8_t>(profile.highContrastCards ? 1 : 0));
+    writePod(out, profile.language);
 }
 
 static bool writeBytesToFile(const std::string& path, const std::string& bytes) {
@@ -252,6 +253,12 @@ static bool readProfileStream(std::istream& in, ProfileData& outProfile) {
         uint8_t hc = 0;
         if (!readPod(in, hc)) return false;
         tmp.highContrastCards = (hc != 0);
+    }
+
+    if (version >= 10u) {
+        uint8_t lang = 0;
+        if (!readPod(in, lang)) return false;
+        tmp.language = (lang <= 2) ? lang : 0;
     }
 
     outProfile = tmp;

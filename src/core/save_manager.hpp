@@ -25,6 +25,7 @@ struct ProfileData {
     uint8_t sfxVolume = 70;    // 0..100
     uint32_t completedChallengesMask = 0; // bit (int(ChallengeId) - 1) set when beaten
     bool highContrastCards = false; // High Contrast deck & suit icons (8BitDeck_opt2)
+    uint8_t language = 0;           // 0=English, 1=Portugues (BR), 2=Espanol
 
     bool areAchievementsDisabled() const {
         return unlockAll || unlockAllUsed;
